@@ -59,6 +59,7 @@ No game files are involved in this step.
 | `probe/` | the probe: `recomp_probe.cpp` (the checks), `log_sink.cpp` (log to your PC) |
 | `log_server.py` | receives the log on your PC (the probe's and the game's) |
 | `scripts/build-kar.sh`, `link-kar.sh`, `lift_ninja.py`, `title_files.py` | the Kirby build (`kar`) |
+| `scripts/symbolize.sh` | names the host frames of a crash report (`eboot.bin+0x...`) from the last kar build |
 | `title/` | the Kirby title's start (`kar_main.cpp`) and `launch.env` |
 
 ## 1. Build (on your Docker PC)
