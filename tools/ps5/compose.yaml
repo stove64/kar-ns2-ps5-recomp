@@ -3,6 +3,9 @@
 #
 # The stack and its RADV build live in the kar-ps5-work volume, so they survive between
 # runs; the finished title folder lands in ./out on your PC.
+# A fixed project name keeps the same volume (and its RADV build) wherever this folder lives.
+name: kar-ps5
+
 services:
   kar-ps5:
     build:
