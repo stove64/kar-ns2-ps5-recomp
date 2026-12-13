@@ -33,4 +33,6 @@ void set_error_from_errno(int error);
 std::string utf8(const wchar_t* text, int length = -1);
 std::wstring wide(const char* text, int length = -1);
 
+// The working folder getcwd and realpath answer with (ps5_cwd.cpp): SetCurrentDirectoryA reports each change here.
+void note_cwd(const char* path);
 }  // namespace win32

@@ -64,6 +64,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   compile-check the runtime without the rest of the stack: `prospero-clang++ -std=c++20 -fsyntax-only -mcx16
   -I runtime/ps5/compat -include runtime/ps5/compat/ps5_prelude.h -I runtime/include -I runtime/src -I recomp/include
   -DNXRT_PS5=1 <file>`.
+- The console's libc `getcwd` and `realpath` fault in a title (their kernel half is in `libkernel_sys`, which a title
+  does not load). `compat/ps5_cwd.cpp` defines both over a working folder it keeps itself (`/app0`, changed only by
+  `SetCurrentDirectoryA`); libc++ is static, so `std::filesystem` uses them too.
 - `GetModuleHandle(nullptr)` returns the ELF image start (`__ehdr_start`): `core/dispatch.cpp` keeps host function
   addresses as 32-bit offsets from it, so the executable must stay under 4 GiB from its start.
 - The console's pages are 16 KiB: a protection change covers the whole 16 KiB page that holds it. The write tracker

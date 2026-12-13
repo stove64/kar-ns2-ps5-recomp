@@ -124,6 +124,7 @@ BOOL SetCurrentDirectoryA(LPCSTR path) {
         win32::set_error_from_errno(errno);
         return FALSE;
     }
+    win32::note_cwd(p.c_str());
     return TRUE;
 }
 BOOL SetCurrentDirectoryW(LPCWSTR path) { return SetCurrentDirectoryA(win32::utf8(path).c_str()); }
