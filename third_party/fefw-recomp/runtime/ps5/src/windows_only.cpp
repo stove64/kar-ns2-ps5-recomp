@@ -18,7 +18,7 @@
 extern "C" PFN_vkVoidFunction vk_icdGetInstanceProcAddr(VkInstance instance, const char* name);
 
 namespace nxrt::audio {
-std::shared_ptr<AudioSink> make_xaudio2_sink() { return nullptr; }
+// make_xaudio2_sink: ps5/src/audio_ps5.cpp (the console's audio out).
 std::vector<OutputDevice> list_output_devices() { return {}; }
 }  // namespace nxrt::audio
 
