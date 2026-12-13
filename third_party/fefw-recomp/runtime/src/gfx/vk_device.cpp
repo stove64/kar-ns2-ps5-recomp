@@ -893,6 +893,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
     dci.ppEnabledExtensionNames = dev_exts.data();
     r = vkCreateDevice(physical_, &dci, nullptr, &device_);
     if (r != VK_SUCCESS) return fail("vkCreateDevice failed (" + std::to_string(r) + ")");
+#ifndef NXRT_PS5  // on the PS5 sl_gipa is RADV's own entry point (ps5/src/windows_only.cpp): volkLoadInstance already holds its vkGetDeviceProcAddr
     if (sl_gipa) {
         // Resolve the device loader from the interposer itself. Do not let device loading
         // replace the swapchain hooks with driver pointers (including on recreation).
@@ -900,6 +901,7 @@ bool Device::init(const DeviceDesc& desc, std::string* error) {
         if (!sl_gdpa) return fail("Streamline has no vkGetDeviceProcAddr");
         vkGetDeviceProcAddr = sl_gdpa;
     }
+#endif
     volkLoadDevice(device_);
     vkGetDeviceQueue(device_, queue_family_, 0, &queue_);
     if (fg_queues) extras::ffx_fg_install(*this, fg_queues);
