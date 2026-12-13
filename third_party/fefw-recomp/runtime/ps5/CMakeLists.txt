@@ -33,6 +33,8 @@ add_compile_options(${PS5_FLAGS} "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/com
     $<$<COMPILE_LANGUAGE:CXX>:-Wno-deprecated-declarations> -Wno-unused-parameter -Wno-missing-field-initializers)
 add_compile_definitions(NXRT_PS5=1 NOMINMAX WIN32_LEAN_AND_MEAN VK_NO_PROTOTYPES
     VMA_STATIC_VULKAN_FUNCTIONS=0 VMA_DYNAMIC_VULKAN_FUNCTIONS=1 IMGUI_IMPL_VULKAN_USE_VOLK
+    # ImGui's "open in the shell" forks a process, which a title cannot do (the runtime never opens a link)
+    IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS
     NXRT_HAVE_DAV1D=1 XC2_RT_DLL=1 XC2_BUILD_STAMP="ps5")
 include_directories(BEFORE "${CMAKE_CURRENT_SOURCE_DIR}/compat")
 include_directories(

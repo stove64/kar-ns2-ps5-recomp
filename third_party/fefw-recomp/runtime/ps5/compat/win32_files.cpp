@@ -489,3 +489,18 @@ DWORD GetModuleFileNameW(HMODULE module, LPWSTR out, DWORD size) {
     out[i] = L'\0';
     return i;
 }
+
+// ---- for the C++ library: pathconf -----------------------------------------------------------------
+// libc++'s <filesystem> asks pathconf for the longest path; the console exports no pathconf, and an import of it would
+// be null at run time. The console's limits are FreeBSD's.
+extern "C" long pathconf(const char*, int name) {
+    switch (name) {
+        case _PC_PATH_MAX: return 1024;
+        case _PC_NAME_MAX: return 255;
+        case _PC_LINK_MAX: return 32767;
+        case _PC_PIPE_BUF: return 512;
+        default:
+            errno = EINVAL;
+            return -1;
+    }
+}
