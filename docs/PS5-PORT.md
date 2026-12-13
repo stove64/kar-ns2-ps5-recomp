@@ -58,9 +58,16 @@ the repository (AGENTS.md, rule 1).
    permissive access on mixed 16 KiB pages, thread stacks from direct memory, `lstat` refused to titles (`stat`
    used), and `/app0` as the folder beside the executable (fonts). Nothing is drawn: Kirby's shaders are translated
    by n2den, so the runtime back end links no programs; that is stage 3's.
-3. **Graphics, input, audio.** Next. NVN-HLE (n2den's, the renderer Kirby uses; its source is attached to each release
+3. **Graphics, input, audio.** In progress. NVN-HLE (n2den's, the renderer Kirby uses; its source is attached to each release
    as `n2den-nvnhle-src-*.zip`) built for the PS5 against RADV; a PS5 `platform` layer (the display plane instead of
    an SDL window, the PS5 pad); audio output on `sceAudioOut`; movies on dav1d. Goal: the title screen.
+   **Built, not yet run on the console (2026-12-13):** `tools/ps5/n2den` builds n2den 0.5.2's NVN-HLE outside n2den's
+   own project, from the release's source zip with five patches (README there). On Linux it passes its own smoke test
+   on lavapipe (replay clear and copy, NVN API clear: 0 wrong words); for the PS5 all 504 steps compile, and the only
+   symbols it needs from outside are zstd (the runtime's), RADV's `vk_icdGetInstanceProcAddr` and `__dso_handle`. The
+   title starts n2den on the display plane at 3840x2160 (`launch.env` `NXRT_NVN_BACKEND=n2den`; the platform layer's
+   "window" is the TV), reads the DualSense through `scePad` as gamepad 1 (`ps5/src/platform_ps5.cpp`) and plays
+   through `sceAudioOut` (`ps5/src/audio_ps5.cpp`).
 4. **Speed and stability.**
 
 Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (GPL-3.0).
