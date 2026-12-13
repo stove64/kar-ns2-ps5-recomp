@@ -22,11 +22,12 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 | `file` | date | change |
 |---|---|---|
 | `runtime/ps5/` | 2026-12-13 | new: the PS5 build's Win32 compatibility layer (`compat/`: core, files, memory, exceptions, fibers, desktop and environment stand-ins), its host tests (`tests/`), its build (`CMakeLists.txt`), the replacements of Windows-only sources (`src/`), dav1d's console config (`dav1d/`) and README; Windows builds do not use it |
-| `runtime/src/services/fs_romfs.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): `long_path` keeps host paths as they are; the folder scan asks `lstat` directly (the console's `directory_entry` status failed) and names the reason |
+| `runtime/src/services/fs_romfs.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): `long_path` keeps host paths as they are; the folder scan asks `lstat`, then `stat`, then `fstat` directly (the console's `directory_entry` status failed) and leaves out, logged, an entry none of them describes |
 | `runtime/src/media/movie_dec.cpp` | 2026-12-13 | builds without dav1d (`NXRT_HAVE_DAV1D=0`) compile: the decoder's start line no longer names the dav1d-only member |
 | `runtime/src/diag/symbols.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): no PE debug directory or timestamp to read |
 | `runtime/src/gfx/vk_device.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): no Streamline device loader lookup; RADV's `vkGetDeviceProcAddr` comes from `volkLoadInstance` |
 | `runtime/src/services/common.cpp`, `runtime/src/diag/watchdog.cpp`, `runtime/src/gfx/nvn/nvn_n2den.cpp` | 2026-12-13 | built paths join with `/` instead of `\` (Windows accepts both; the PS5 build needs `/`) |
+| `runtime/src/services/pl.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): the folder beside the executable is the title folder `/app0` (its `fonts/`) |
 | `runtime/src/gfx/play/play_ui.cpp` | 2026-11-28 | Clarify that Kirby's live FPS setting is a target and no longer enables Frame Ahead on restart by default. |
 | `runtime/include/nxrt/play.h` | 2026-11-26 | new `play::publish_raw_left_stick()` / `publish_raw_right_stick()` for the F1 calibration readout; new `play::binding_output()` (the binding engine's Switch output for a game whose own input source replaces PlaySource, which xc2_boot's LiveInput does on purpose) and `play::set_external_mouse_capture()` |
 | `runtime/src/gfx/play/play.cpp` | 2026-11-26 | publish the calibrated centre and the raw left stick; implement both; while an external source owns the pointer, play mode stops capturing/releasing the mouse and leaves the deltas to it; publish `[mouse] stick_scale` live for that source |
