@@ -7,7 +7,7 @@
 #   runtime   libnxrt_ps5.a (third_party/fefw-recomp/runtime/ps5)
 #   lift      the operator's lifted C++ (<install>/build/lift), compiled for the PS5: about 1,850 files, the long step
 #   link      the title's executable, with RADV through PS5_Vulkan's link recipe
-#   package   the title folder: eboot.bin, sce_sys, sce_module, launch.env, the ExeFS, the fonts, the shader cache
+#   package   the title folder: eboot.bin, sce_sys, sce_module, launch.env, the ExeFS, the fonts
 #
 # Needs: /repo (this repository, read-only), /kar (the operator's release install folder, read-only: build/lift,
 # third_party/nxrecomp/recomp/include, exefs, fonts), the PS5 Vulkan stack built by `setup` in /work/stack.
@@ -94,13 +94,14 @@ if [[ -d $KAR/build/exefs-patched ]]; then
     rsync -a --delete "$KAR/build/exefs-patched/" "$APP/build/exefs-patched/"
 fi
 [[ -d $KAR/fonts ]] && rsync -a --delete "$KAR/fonts/" "$APP/fonts/"
-# The shader cache the PC setup built (<install>/shader_cache: spirv/, spirv.preload.pack, programs.bin): Vulkan SPIR-V,
-# which RADV takes as it is. Copied without --delete: the cache is append-only (AGENTS.md), and the console adds to it.
+# A precomputed SPIR-V cache (<install>/shader_cache) exists only for the base project's Xenoblade ports: Kirby's PC build
+# uses n2den, which translates shaders while the game runs. Stage 1's runtime back end draws nothing for Kirby without one,
+# which is expected; stage 2 brings n2den (docs/PS5-PORT.md). Copied without --delete when there is one (append-only).
 if [[ -d $KAR/shader_cache/spirv ]]; then
     rsync -a "$KAR/shader_cache/" "$APP/shader_cache/"
     echo "  shader cache: $(find "$APP/shader_cache/spirv" -name '*.spv' | wc -l) programs"
 else
-    echo "  no shader cache in the install ($KAR/shader_cache/spirv): run the PC setup's Build first; the game draws nothing without it" >&2
+    echo "  no SPIR-V shader cache (expected for Kirby: n2den translates shaders in stage 2)"
 fi
 if [[ -n $LOG_HOST ]]; then
     printf '%s:%s\n' "$LOG_HOST" "$LOG_PORT" > "$APP/log-host.txt"
