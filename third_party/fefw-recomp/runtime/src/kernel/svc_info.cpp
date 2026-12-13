@@ -3,6 +3,7 @@
 // Info SVCs (include/nxrt/svc.h): GetInfo 0x29, GetSystemInfo 0x6F, GetResourceLimitLimitValue 0x30, GetResourceLimitCurrentValue 0x31,
 // GetResourceLimitPeakValue 0x37, GetProcessId 0x24, GetThreadId 0x25, GetProcessInfo 0x7C.
 // AArch64 columns per Switchbrew: inputs in x1.., result in w0, outputs in x1.
+#include <atomic>
 #include <windows.h>
 
 #include "nxrt/game.h"
@@ -152,8 +153,14 @@ void info_get_info(::Ctx* c) {
     uint64_t value = 0;
     const uint32_t type = static_cast<uint32_t>(reg(c, 1)), handle = static_cast<uint32_t>(reg(c, 2));
     uint32_t rc = get_info(type, handle, reg(c, 3), value);
-    NXLOG_I("svc", "GetInfo type %u handle %u sub %llu -> rc 0x%X value 0x%llx", type, handle,
-            static_cast<unsigned long long>(reg(c, 3)), rc, static_cast<unsigned long long>(value));
+    // Logged the first 8 times per type, then every 4096th: Kirby polls its memory use (types 16, 21, 22) every frame, which
+    // was 66,000 lines in five minutes on the PS5 (2026-12-13).
+    static std::atomic<uint32_t> seen[64];
+    const uint32_t n = type < 64 ? seen[type].fetch_add(1, std::memory_order_relaxed) : 0;
+    if (n < 8 || (n % 4096) == 0)
+        NXLOG_I("svc", "GetInfo type %u handle %u sub %llu -> rc 0x%X value 0x%llx%s", type, handle,
+                static_cast<unsigned long long>(reg(c, 3)), rc, static_cast<unsigned long long>(value),
+                n == 7 ? " (further calls of this type: every 4096th)" : "");
     reg(c, 1) = value;
     svc_ret(c, rc);
 }

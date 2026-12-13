@@ -596,7 +596,13 @@ bool scan(Node& dir, std::string& msg) {
                 it.increment(ec);
                 continue;
             }
-            NXLOG_I("fs", "RomFS: %s described by stat after lstat failed (%s)", k.path.c_str(), std::strerror(lstat_errno));
+            // The console refuses lstat to a title for every file (EPERM): said once, not per file (630 lines, 2026-12-13).
+            static bool said = false;
+            if (!said) {
+                said = true;
+                NXLOG_I("fs", "RomFS: lstat refused (%s, first at %s): entries are described by stat", std::strerror(lstat_errno),
+                        k.path.c_str());
+            }
         }
         const bool is_link = S_ISLNK(pst.st_mode), is_dir = S_ISDIR(pst.st_mode), is_file = S_ISREG(pst.st_mode);
 #else
