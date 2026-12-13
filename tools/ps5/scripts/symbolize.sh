@@ -3,14 +3,17 @@
 # "0x1f9e263a"), relative to the start of the image (__ehdr_start). Reads the unstripped link output of the last kar build.
 #
 #   docker compose run --rm --entrypoint bash kar-ps5 /repo/tools/ps5/scripts/symbolize.sh 0x1f9e263a 0x1f8eaee8 ...
-set -euo pipefail
+set -uo pipefail
+trap 'echo "symbolize.sh: failed at line $LINENO" >&2' ERR
 
 elf=/work/build/kar/link/llvm-pie.elf
 [[ -f $elf ]] || { echo "symbolize.sh: no $elf (run the kar build first)" >&2; exit 1; }
-sym=$(command -v llvm-symbolizer)
-nm=$(command -v llvm-nm)
+sym=$(command -v llvm-symbolizer || ls /work/stack/*/bin/llvm-symbolizer /opt/*/bin/llvm-symbolizer 2>/dev/null | head -1)
+nm=$(command -v llvm-nm || true)
+[[ -n $sym ]] || { echo "symbolize.sh: no llvm-symbolizer in the image" >&2; exit 1; }
 
-base=$("$nm" "$elf" | awk '$3 == "__ehdr_start" { print $1; exit }')
+# Read the whole list (an early exit would break the pipe). A PIE is usually linked at 0, which is the default.
+base=$("$nm" "$elf" 2>/dev/null | awk '$3 == "__ehdr_start" && !b { b = $1 } END { print b }')
 base=$((16#${base:-0}))
 printf 'image base in the ELF: 0x%x\n\n' "$base"
 
