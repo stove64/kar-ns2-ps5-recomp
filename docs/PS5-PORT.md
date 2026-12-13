@@ -64,6 +64,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   compile-check the runtime without the rest of the stack: `prospero-clang++ -std=c++20 -fsyntax-only -mcx16
   -I runtime/ps5/compat -include runtime/ps5/compat/ps5_prelude.h -I runtime/include -I runtime/src -I recomp/include
   -DNXRT_PS5=1 <file>`.
+- Host thread stacks come from direct memory (`compat/win32_core.cpp` CreateThread, 16 KiB guard page, freed by the
+  next CreateThread once the thread has ended): the console's pthread stacks are charged to flexible memory, and the
+  runtime's 64 MiB per guest thread ran it out at the 8th thread. `launch.env` sets 16 MiB
+  (`NXRT_THREADS_HOST_STACK_MB`).
 - A 16 KiB console page that holds 4 KiB pages of different protection gets the most permissive of them
   (`compat/win32_memory.cpp` `apply`): Kirby's `sdk` module has its data start at +0xda9000, inside the page its
   read-only data ends in, and the strictest access faulted the guest's dynamic linker on its first write.

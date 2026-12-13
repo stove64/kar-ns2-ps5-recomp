@@ -5,6 +5,12 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifdef NXRT_PS5
+#include <sys/stat.h>
+
+#include <cerrno>
+#include <cstring>
+#endif
 #include "fs_romfs.h"
 
 #include <windows.h>
@@ -566,24 +572,41 @@ bool scan(Node& dir, std::string& msg) {
         }
         k.host = long_path(e.path().wstring());
         std::error_code sec;
+#ifdef NXRT_PS5
+        // The console's libc++ directory_entry answered every entry with an error (".nrr" first, 2026-12-13): ask the
+        // kernel directly, and keep its reason in the message.
+        struct stat pst{};
+        if (::lstat(e.path().c_str(), &pst) != 0) {
+            msg = "cannot stat " + k.path + " (" + std::strerror(errno) + ")";
+            return false;
+        }
+        const bool is_link = S_ISLNK(pst.st_mode), is_dir = S_ISDIR(pst.st_mode), is_file = S_ISREG(pst.st_mode);
+#else
         const std::filesystem::file_status st = e.symlink_status(sec);
         if (sec) {
             msg = "cannot stat " + k.path;
             return false;
         }
-        if (std::filesystem::is_symlink(st)) {
+        const bool is_link = std::filesystem::is_symlink(st), is_dir = std::filesystem::is_directory(st),
+                   is_file = std::filesystem::is_regular_file(st);
+#endif
+        if (is_link) {
             msg = "symbolic link cannot be described: " + k.path;
             return false;
         }
-        if (std::filesystem::is_directory(st)) {
+        if (is_dir) {
             k.is_dir = true;
             if (!scan(k, msg)) return false;
-        } else if (std::filesystem::is_regular_file(st)) {
+        } else if (is_file) {
+#ifdef NXRT_PS5
+            k.size = static_cast<uint64_t>(pst.st_size);
+#else
             k.size = e.file_size(sec);
             if (sec) {
                 msg = "cannot read the size of " + k.path;
                 return false;
             }
+#endif
         } else {
             msg = "not a file or folder: " + k.path;
             return false;

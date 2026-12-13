@@ -19,7 +19,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
 #include <new>
+#include <vector>
 
 #include <ps5platform/kernel.h>
 
@@ -112,6 +114,7 @@ struct Thread final : Waitable {
     bool finished = false;
     DWORD exit_code = 259;    // STILL_ACTIVE
     int priority = THREAD_PRIORITY_NORMAL;
+    std::atomic<bool>* stack_done = nullptr;   // set when the thread is off its stack (CreateThread's stacks)
     bool signaled() override { return finished; }
 };
 
@@ -179,8 +182,40 @@ void* thread_trampoline(void* argument) {
     t->finished = true;
     pthread_cond_broadcast(&t->cond);
     pthread_mutex_unlock(&t->mutex);
+    std::atomic<bool>* done = t->stack_done;   // t may be gone after the release below
     release(t);   // the thread's own reference
+    if (done) done->store(true, std::memory_order_release);
     return nullptr;
+}
+
+// ---- thread stacks --------------------------------------------------------------------------------
+// A thread's stack comes from the title's direct memory (VirtualAlloc, win32_memory.cpp), not from the console's
+// pthread stacks, which are charged to flexible memory: the runtime's 64 MiB per guest thread (a reservation on
+// Windows) ran that out at the 8th thread (2026-12-13). The lowest 16 KiB is a guard page. A stack is freed once its
+// thread has ended and been joined, which the next CreateThread does.
+struct Stack {
+    pthread_t thread{};
+    void* memory = nullptr;
+    std::atomic<bool>* done = nullptr;
+};
+std::mutex g_stacks_mutex;
+std::vector<Stack> g_stacks;
+constexpr SIZE_T kStackGuard = 0x4000;
+
+void reap_stacks() {
+    std::lock_guard lock(g_stacks_mutex);
+    for (size_t i = 0; i < g_stacks.size();) {
+        Stack& s = g_stacks[i];
+        if (!s.done->load(std::memory_order_acquire)) {
+            ++i;
+            continue;
+        }
+        pthread_join(s.thread, nullptr);   // it has returned from the trampoline: this does not wait long
+        VirtualFree(s.memory, 0, MEM_RELEASE);
+        delete s.done;
+        s = g_stacks.back();
+        g_stacks.pop_back();
+    }
 }
 
 // ---- slim reader/writer lock ----------------------------------------------------------------------
@@ -598,16 +633,33 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T stack_size, LPTHREAD_START_ROU
     t->id = g_next_thread_id.fetch_add(1);
     t->started = !(flags & CREATE_SUSPENDED);
     t->refs.store(2);   // the handle returned, and the thread's own (released when it ends)
-    pthread_attr_t attributes;
-    pthread_attr_init(&attributes);
-    pthread_attr_setstacksize(&attributes, stack_size ? (stack_size + 0xFFFF) & ~SIZE_T(0xFFFF) : 1 << 20);
-    pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
-    const int result = pthread_create(&t->handle, &attributes, thread_trampoline, t);
-    pthread_attr_destroy(&attributes);
-    if (result != 0) {
+    reap_stacks();
+    const SIZE_T size = stack_size ? (stack_size + 0xFFFF) & ~SIZE_T(0xFFFF) : SIZE_T(1) << 20;
+    void* memory = VirtualAlloc(nullptr, size + kStackGuard, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    if (!memory) {
         delete t;
         SetLastError(ERROR_NOT_ENOUGH_MEMORY);
         return nullptr;
+    }
+    DWORD old = 0;
+    VirtualProtect(memory, kStackGuard, PAGE_NOACCESS, &old);
+    auto* done = new std::atomic<bool>(false);
+    t->stack_done = done;
+    pthread_attr_t attributes;
+    pthread_attr_init(&attributes);
+    pthread_attr_setstack(&attributes, static_cast<char*>(memory) + kStackGuard, size);
+    const int result = pthread_create(&t->handle, &attributes, thread_trampoline, t);
+    pthread_attr_destroy(&attributes);
+    if (result != 0) {
+        VirtualFree(memory, 0, MEM_RELEASE);
+        delete done;
+        delete t;
+        SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+        return nullptr;
+    }
+    {
+        std::lock_guard lock(g_stacks_mutex);
+        g_stacks.push_back({t->handle, memory, done});
     }
     if (thread_id) *thread_id = t->id;
     return t;
