@@ -21,8 +21,9 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
-| `runtime/ps5/` | 2026-12-13 | new: the PS5 build's Win32 compatibility layer (`compat/`: core, files, memory, exceptions, fibers, desktop and environment stand-ins), its host tests (`tests/`) and README; Windows builds do not use it |
+| `runtime/ps5/` | 2026-12-13 | new: the PS5 build's Win32 compatibility layer (`compat/`: core, files, memory, exceptions, fibers, desktop and environment stand-ins), its host tests (`tests/`), its build (`CMakeLists.txt`), the replacements of Windows-only sources (`src/`), dav1d's console config (`dav1d/`) and README; Windows builds do not use it |
 | `runtime/src/services/fs_romfs.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): `long_path` keeps host paths as they are |
+| `runtime/src/media/movie_dec.cpp` | 2026-12-13 | builds without dav1d (`NXRT_HAVE_DAV1D=0`) compile: the decoder's start line no longer names the dav1d-only member |
 | `runtime/src/diag/symbols.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): no PE debug directory or timestamp to read |
 | `runtime/src/gfx/play/play_ui.cpp` | 2026-11-28 | Clarify that Kirby's live FPS setting is a target and no longer enables Frame Ahead on restart by default. |
 | `runtime/include/nxrt/play.h` | 2026-11-26 | new `play::publish_raw_left_stick()` / `publish_raw_right_stick()` for the F1 calibration readout; new `play::binding_output()` (the binding engine's Switch output for a game whose own input source replaces PlaySource, which xc2_boot's LiveInput does on purpose) and `play::set_external_mouse_capture()` |
