@@ -64,7 +64,8 @@ set(THIRD_PARTY_SOURCES
 file(GLOB ZSTD_SOURCES "${DEPS}/zstd-1.5.7/lib/common/*.c" "${DEPS}/zstd-1.5.7/lib/compress/*.c"
     "${DEPS}/zstd-1.5.7/lib/decompress/*.c")
 set_source_files_properties(${THIRD_PARTY_SOURCES} ${ZSTD_SOURCES} PROPERTIES COMPILE_OPTIONS "-w")
-set_source_files_properties(${ZSTD_SOURCES} PROPERTIES COMPILE_DEFINITIONS "ZSTD_DISABLE_ASM;ZSTD_MULTITHREAD=0")
+# ZSTD_TRACE=0: no weak tracing hooks, which a title would import and the console does not export.
+set_source_files_properties(${ZSTD_SOURCES} PROPERTIES COMPILE_DEFINITIONS "ZSTD_DISABLE_ASM;ZSTD_MULTITHREAD=0;ZSTD_TRACE=0")
 
 # ---- the boot code (the DLL half of the release split) --------------------------------------------------------------
 set(BOOT_SOURCES "${REPO}/xc2/src/xc2_boot.cpp" "${REPO}/xc2/src/x2_opus301.cpp" "${REPO}/xc2/src/x2_audio301.cpp")
