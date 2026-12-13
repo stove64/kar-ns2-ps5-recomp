@@ -6,7 +6,9 @@
 #define NOMINMAX
 #endif
 #ifdef NXRT_PS5
+#include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <cstring>
@@ -575,10 +577,26 @@ bool scan(Node& dir, std::string& msg) {
 #ifdef NXRT_PS5
         // The console's libc++ directory_entry answered every entry with an error (".nrr" first, 2026-12-13): ask the
         // kernel directly, and keep its reason in the message.
+        // lstat, then stat, then the open file: the console refused lstat on "/app0/romfs/.nrr" with EPERM. An entry none of
+        // them can describe is left out (logged) instead of failing the whole RomFS.
         struct stat pst{};
         if (::lstat(e.path().c_str(), &pst) != 0) {
-            msg = "cannot stat " + k.path + " (" + std::strerror(errno) + ")";
-            return false;
+            const int lstat_errno = errno;
+            bool described = ::stat(e.path().c_str(), &pst) == 0;
+            if (!described) {
+                const int fd = ::open(e.path().c_str(), O_RDONLY);
+                if (fd >= 0) {
+                    described = ::fstat(fd, &pst) == 0;
+                    ::close(fd);
+                }
+            }
+            if (!described) {
+                NXLOG_W("fs", "RomFS: %s left out: the console does not describe it (lstat: %s; stat: %s)", k.path.c_str(),
+                        std::strerror(lstat_errno), std::strerror(errno));
+                it.increment(ec);
+                continue;
+            }
+            NXLOG_I("fs", "RomFS: %s described by stat after lstat failed (%s)", k.path.c_str(), std::strerror(lstat_errno));
         }
         const bool is_link = S_ISLNK(pst.st_mode), is_dir = S_ISDIR(pst.st_mode), is_file = S_ISREG(pst.st_mode);
 #else
