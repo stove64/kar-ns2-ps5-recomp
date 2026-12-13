@@ -245,3 +245,51 @@ inline BOOL GetProcessHandleCount(HANDLE, PDWORD count) {
     return TRUE;
 }
 inline DWORD GetGuiResources(HANDLE, DWORD) { return 0; }
+
+// ---- more of the same: memory status (the title's direct memory), system times, copies, module paths ----
+BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX status);
+BOOL GetSystemTimes(LPFILETIME idle, LPFILETIME kernel, LPFILETIME user);
+BOOL CopyFileA(LPCSTR from, LPCSTR to, BOOL fail_if_exists);
+DWORD GetModuleFileNameW(HMODULE module, LPWSTR out, DWORD size);
+
+// ---- windows, display, keys, console (win32_user.cpp) ----
+// There is no desktop: no window is ever found, the display is the console's (3840x2160 at 60 Hz), no key is
+// down, and a message box goes to the log.
+BOOL EnumWindows(WNDENUMPROC callback, LPARAM parameter);
+DWORD GetWindowThreadProcessId(HWND window, LPDWORD process);
+BOOL IsWindowVisible(HWND window);
+HWND GetWindow(HWND window, UINT command);
+HWND GetForegroundWindow();
+HWND GetConsoleWindow();
+DWORD GetConsoleProcessList(LPDWORD list, DWORD count);
+BOOL ShowWindow(HWND window, int command);
+HMONITOR MonitorFromWindow(HWND window, DWORD flags);
+HMONITOR MonitorFromPoint(POINT point, DWORD flags);
+BOOL GetMonitorInfoW(HMONITOR monitor, LPMONITORINFO info);
+BOOL GetMonitorInfoA(HMONITOR monitor, LPMONITORINFO info);
+BOOL EnumDisplaySettingsA(LPCSTR device, DWORD mode, DEVMODEA* settings);
+int GetSystemMetrics(int index);
+BOOL GetClientRect(HWND window, LPRECT rect);
+BOOL GetCursorPos(LPPOINT point);
+BOOL ScreenToClient(HWND window, LPPOINT point);
+SHORT_ GetAsyncKeyState(int key);
+HANDLE LoadImageA(HINSTANCE instance, LPCSTR name, UINT type, int cx, int cy, UINT load);
+HANDLE LoadImageW(HINSTANCE instance, LPCWSTR name, UINT type, int cx, int cy, UINT load);
+LRESULT SendMessageW(HWND window, UINT message, WPARAM w, LPARAM l);
+ULONG_PTR SetClassLongPtrW(HWND window, int index, LONG_PTR value);
+HGDIOBJ GetStockObject(int object);
+HDC GetDC(HWND window);
+int ReleaseDC(HWND window, HDC dc);
+int FillRect(HDC dc, const RECT* rect, HBRUSH brush);
+int MessageBoxA(HWND window, LPCSTR text, LPCSTR caption, UINT type);
+
+// ---- environment and working folder ----
+BOOL SetEnvironmentVariableA(LPCSTR name, LPCSTR value);
+BOOL SetEnvironmentVariableW(LPCWSTR name, LPCWSTR value);
+LPCH GetEnvironmentStringsA();
+BOOL FreeEnvironmentStringsA(LPCH block);
+BOOL SetCurrentDirectoryW(LPCWSTR path);
+BOOL SetCurrentDirectoryW(const char* path);
+BOOL SetCurrentDirectoryA(LPCSTR path);
+inline int _putenv_s(const char* name, const char* value) { return SetEnvironmentVariableA(name, value) ? 0 : 22; }
+inline int _wputenv_s(const wchar_t* name, const wchar_t* value) { return SetEnvironmentVariableW(name, value) ? 0 : 22; }

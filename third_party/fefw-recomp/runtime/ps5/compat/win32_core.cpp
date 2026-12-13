@@ -853,3 +853,26 @@ BOOL QueryThreadCycleTime(HANDLE thread, PULONG64 cycles) {
     *cycles = uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
     return TRUE;
 }
+
+// The title's memory: what direct memory it has and what is still free.
+BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX status) {
+    if (!status) return FALSE;
+    const uint64_t total = uint64_t(sceKernelGetDirectMemorySize());
+    int64_t start = 0;
+    size_t available = 0;
+    if (sceKernelAvailableDirectMemorySize(0, int64_t(total), 0x10000, &start, &available) != 0) available = 0;
+    status->ullTotalPhys = status->ullTotalPageFile = total;
+    status->ullAvailPhys = status->ullAvailPageFile = available;
+    status->ullTotalVirtual = 1ull << 47;
+    status->ullAvailVirtual = 1ull << 46;
+    status->ullAvailExtendedVirtual = 0;
+    status->dwMemoryLoad = total ? DWORD(100 - available * 100 / total) : 0;
+    return TRUE;
+}
+
+BOOL GetSystemTimes(LPFILETIME idle, LPFILETIME kernel, LPFILETIME user) {
+    if (idle) to_filetime(0, idle);
+    if (kernel) to_filetime(0, kernel);
+    if (user) to_filetime(0, user);
+    return FALSE;   // not readable on the console: callers show no CPU figure
+}

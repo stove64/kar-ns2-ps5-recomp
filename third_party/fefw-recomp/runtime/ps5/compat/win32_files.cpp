@@ -454,3 +454,38 @@ BOOL GetModuleHandleExW(DWORD, LPCWSTR, HMODULE* module) {
     if (module) *module = GetModuleHandleA(nullptr);
     return TRUE;
 }
+
+BOOL CopyFileA(LPCSTR from, LPCSTR to, BOOL fail_if_exists) {
+    const std::string src = native(from), dst = native(to);
+    if (fail_if_exists && access_ok(dst)) {
+        SetLastError(ERROR_ALREADY_EXISTS);
+        return FALSE;
+    }
+    FILE* in = std::fopen(src.c_str(), "rb");
+    if (!in) {
+        set_error_from_errno(errno);
+        return FALSE;
+    }
+    FILE* out = std::fopen(dst.c_str(), "wb");
+    if (!out) {
+        set_error_from_errno(errno);
+        std::fclose(in);
+        return FALSE;
+    }
+    char buf[1 << 16];
+    bool ok = true;
+    for (size_t n; (n = std::fread(buf, 1, sizeof buf, in)) > 0;) ok &= std::fwrite(buf, 1, n, out) == n;
+    std::fclose(in);
+    ok &= std::fclose(out) == 0;
+    return ok;
+}
+
+DWORD GetModuleFileNameW(HMODULE module, LPWSTR out, DWORD size) {
+    char path[MAX_PATH];
+    const DWORD n = GetModuleFileNameA(module, path, sizeof path);
+    if (!size) return 0;
+    DWORD i = 0;
+    for (; i < n && i + 1 < size; ++i) out[i] = wchar_t(static_cast<unsigned char>(path[i]));
+    out[i] = L'\0';
+    return i;
+}

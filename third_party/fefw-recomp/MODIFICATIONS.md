@@ -21,7 +21,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 
 | `file` | date | change |
 |---|---|---|
-| `runtime/ps5/` | 2026-12-13 | new: the PS5 build's Win32 compatibility layer (`compat/`: core, files, memory, exceptions, fibers), its host tests (`tests/`) and README; Windows builds do not use it |
+| `runtime/ps5/` | 2026-12-13 | new: the PS5 build's Win32 compatibility layer (`compat/`: core, files, memory, exceptions, fibers, desktop and environment stand-ins), its host tests (`tests/`) and README; Windows builds do not use it |
 | `runtime/src/services/fs_romfs.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): `long_path` keeps host paths as they are |
 | `runtime/src/diag/symbols.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): no PE debug directory or timestamp to read |
 | `runtime/src/gfx/play/play_ui.cpp` | 2026-11-28 | Clarify that Kirby's live FPS setting is a target and no longer enables Frame Ahead on restart by default. |

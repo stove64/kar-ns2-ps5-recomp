@@ -15,6 +15,7 @@
 typedef int BOOL;
 typedef unsigned char BYTE, BOOLEAN, UCHAR;
 typedef unsigned short WORD, USHORT;
+typedef short SHORT_;
 typedef uint32_t DWORD, ULONG, UINT;
 typedef int32_t LONG, INT;
 typedef int64_t LONGLONG, LONG64, INT_PTR, LONG_PTR, SSIZE_T;
@@ -369,3 +370,60 @@ typedef struct tagTHREADENTRY32 {
 #define GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS 0x00000004
 #define GR_GDIOBJECTS 0
 #define GR_USEROBJECTS 1
+typedef ULONGLONG DWORDLONG_;
+typedef struct _MEMORYSTATUSEX {
+    DWORD dwLength, dwMemoryLoad;
+    DWORDLONG_ ullTotalPhys, ullAvailPhys, ullTotalPageFile, ullAvailPageFile, ullTotalVirtual, ullAvailVirtual,
+        ullAvailExtendedVirtual;
+} MEMORYSTATUSEX, *LPMEMORYSTATUSEX;
+
+// ---- windows, display, keys (user32/gdi32): the console has one display and no desktop ----
+typedef UINT_PTR WPARAM;
+typedef LONG_PTR LPARAM, LRESULT;
+typedef HANDLE HICON, HBRUSH, HDC, HMONITOR, HGDIOBJ, HCURSOR;
+typedef CHAR* LPCH;
+typedef struct tagRECT { LONG left, top, right, bottom; } RECT, *LPRECT;
+typedef struct tagPOINT { LONG x, y; } POINT, *LPPOINT;
+typedef struct tagMONITORINFO { DWORD cbSize; RECT rcMonitor, rcWork; DWORD dwFlags; } MONITORINFO, *LPMONITORINFO;
+typedef struct _devicemodeA {
+    BYTE dmDeviceName[32];
+    WORD dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+    DWORD dmFields;
+    DWORD dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+} DEVMODEA;
+typedef BOOL(CALLBACK* WNDENUMPROC)(HWND, LPARAM);
+#define ENUM_CURRENT_SETTINGS ((DWORD)-1)
+#define MONITOR_DEFAULTTOPRIMARY 0x00000001
+#define MONITOR_DEFAULTTONEAREST 0x00000002
+#define GW_OWNER 4
+#define SW_HIDE 0
+#define SW_SHOW 5
+#define SM_CXSCREEN 0
+#define SM_CYSCREEN 1
+#define SM_CXICON 11
+#define SM_CYICON 12
+#define SM_CXSMICON 49
+#define SM_CYSMICON 50
+#define IMAGE_ICON 1
+#define LR_DEFAULTCOLOR 0x0000
+#define LR_LOADFROMFILE 0x0010
+#define WM_SETICON 0x0080
+#define ICON_SMALL 0
+#define ICON_BIG 1
+#define GCLP_HICON (-14)
+#define GCLP_HICONSM (-34)
+#define GCLP_HBRBACKGROUND (-10)
+#define BLACK_BRUSH 4
+#define MB_OK 0x00000000L
+#define MB_ICONERROR 0x00000010L
+#define MAKEINTRESOURCEW(i) ((LPWSTR)((ULONG_PTR)((WORD)(i))))
+#define MAKEINTRESOURCEA(i) ((LPSTR)((ULONG_PTR)((WORD)(i))))
+#define EXCEPTION_SINGLE_STEP 0x80000004u
+#define VK_LBUTTON 0x01
+#define VK_RETURN 0x0D
+#define VK_CONTROL 0x11
+#define VK_ESCAPE 0x1B
+#define VK_SPACE 0x20
+#define VK_F9 0x78
+#define VK_F11 0x7A
+#define VK_F12 0x7B

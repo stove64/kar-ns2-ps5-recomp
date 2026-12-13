@@ -1601,7 +1601,7 @@ static void arm_frame_rate(uint64_t main_base) {
     // [xc2] fps_interval (default 2): the game's "vsyncs per frame". 2 with period 1/(2 fps) is the shipping arrangement;
     // 1 makes the period 1/fps itself, as the NS1 patch page does (frame_rate.c interval_store), which also changes what
     // the code that counts vsyncs (present requests, lip sync) sees.
-    const int64_t nvsync = (std::max)(1LL, nxrt::config_get_int("xc2", "fps_interval", 2));
+    const int64_t nvsync = (std::max)(int64_t{1}, nxrt::config_get_int("xc2", "fps_interval", 2));
     const float period = static_cast<float>(1.0 / (static_cast<double>(nvsync) * static_cast<double>(fps)));
     if (!nxrt::mem::protect(period_addr, 4, nxrt::mem::Prot::RW)) {
         NXLOG_W("xc2", "frame rate: cannot make the vsync period writable: the game keeps its own 30 fps step");

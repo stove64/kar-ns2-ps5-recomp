@@ -15,6 +15,7 @@ sources as the Windows build. What differs is in this folder:
 | `win32_memory.cpp` | `VirtualAlloc`/`Free`/`Protect`/`Query` and sections on direct memory: reservations with `sceKernelReserveVirtualRange`, committed 64 KiB chunks mapped over them, a section's chunks mapped into every view. Protection per 4 KiB page as the runtime sees it, applied per 16 KiB console page (the most restrictive committed page inside it). |
 | `win32_exceptions.cpp` | vectored handlers, `__try`/`__except`, the unhandled-exception filter and `RaiseException` on SIGSEGV/SIGBUS/SIGILL/SIGFPE; `CONTEXT` from the signal's machine context; stack walks by frame pointer |
 | `win32_fibers.cpp` | fibers, with a register-only switch |
+| `win32_user.cpp` | the desktop (no window is ever found; one 3840x2160 display at 60 Hz; no key is down; message boxes go to the log), environment variables, the working folder |
 | `ps5_prelude.h` | what libc++ 18 lacks: `std::atomic_ref`; `_wfopen` |
 
 Not available on the console, and failing the way Windows does on error: `SuspendThread` and `GetThreadContext`

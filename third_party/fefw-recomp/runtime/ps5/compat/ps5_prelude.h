@@ -2,6 +2,12 @@
 // PS5 build only: included before every source of a PS5 build (-include ps5_prelude.h), for what the
 // payload SDK's C++ library (libc++ 18) lacks and the runtime uses.
 #pragma once
+// FreeBSD's <sys/endian.h> defines bswap16/32/64 as macros, which break the lifter's inline functions of the same
+// names (nxrecomp/ctx.h). Take it in once here and drop the macros; its include guard keeps them out afterwards.
+#include <sys/endian.h>
+#undef bswap16
+#undef bswap32
+#undef bswap64
 #ifdef __cplusplus
 #include <atomic>
 #include <cstdio>
