@@ -1,0 +1,22 @@
+# docker compose run --rm kar-ps5 all     (first time: clones and builds everything)
+# docker compose run --rm kar-ps5 build   (after a change)
+#
+# The stack and its RADV build live in the kar-ps5-work volume, so they survive between
+# runs; the finished title folder lands in ./out on your PC.
+services:
+  kar-ps5:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    image: kar-ps5
+    environment:
+      # Your PC's LAN address, where tools/ps5/log_server.py listens (or set it in out/<ID>/log-host.txt)
+      LOG_HOST: ${LOG_HOST:-}
+      LOG_PORT: ${LOG_PORT:-9944}
+      TITLE_ID: ${TITLE_ID:-PPSA97291}
+    volumes:
+      - kar-ps5-work:/work
+      - ./out:/work/out
+
+volumes:
+  kar-ps5-work:
