@@ -293,6 +293,9 @@ bool read_file(const std::string& path, std::string& text) {
 // folder, where pkp.map sits, when the exe was copied somewhere else (the play folder) without its map. Empty when there is none
 // (the package flavour links with /PDBALTPATH:pkp.pdb: a bare name, which the caller resolves against the exe folder anyway).
 std::string map_path_from_debug_directory() {
+#if defined(NXRT_PS5)
+    return {};   // no PE image on the console: the symbol map is found beside the executable
+#else
     const auto* base = reinterpret_cast<const unsigned char*>(GetModuleHandleA(nullptr));
     if (!base) return {};
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
@@ -314,6 +317,7 @@ std::string map_path_from_debug_directory() {
         return pdb.substr(0, dot) + ".map";
     }
     return {};
+#endif
 }
 
 // "Timestamp is XXXXXXXX" of a map against the exe's header: the map belongs to this build.
@@ -328,10 +332,14 @@ bool map_matches_exe(const std::string& text) {
         ++i;
         ++digits;
     }
+#if defined(NXRT_PS5)
+    return false;   // no PE timestamp to compare with on the console
+#else
     const auto* base = reinterpret_cast<const unsigned char*>(GetModuleHandleA(nullptr));
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS*>(base + dos->e_lfanew);
     return digits == 8 && v == nt->FileHeader.TimeDateStamp;
+#endif
 }
 
 }  // namespace

@@ -91,6 +91,11 @@ bool to_wide(const std::string& s, std::wstring& out) {
     return MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s.data(), static_cast<int>(s.size()), out.data(), n) == n;
 }
 
+#if defined(NXRT_PS5)
+// The console has no MAX_PATH: host paths stay as given (the PS5 file calls take wide or narrow paths).
+std::wstring long_path(std::wstring p) { return p; }
+std::string long_path(const std::filesystem::path& p) { return p.string(); }
+#else
 // Host paths that may exceed MAX_PATH get the extended-length prefix. The input must already use backslashes.
 std::wstring long_path(std::wstring p) {
     std::replace(p.begin(), p.end(), L'/', L'\\');
@@ -98,6 +103,7 @@ std::wstring long_path(std::wstring p) {
     if (p.compare(0, 2, L"\\\\") == 0) return L"\\\\?\\UNC\\" + p.substr(2);
     return L"\\\\?\\" + p;
 }
+#endif
 
 // One folder or file of the host tree. Layout fields are filled in once the tree is complete.
 struct Node {

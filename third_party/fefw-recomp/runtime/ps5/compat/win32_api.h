@@ -3,6 +3,8 @@
 // threads and time; the other win32_*.cpp files the rest.
 #pragma once
 #include <immintrin.h>
+#include <cstdio>
+#include <cstdlib>
 #include "win32_types.h"
 
 // ---- errors ----
@@ -27,6 +29,7 @@ HANDLE CreateEventW(LPSECURITY_ATTRIBUTES, BOOL manual_reset, BOOL initial, LPCW
 BOOL SetEvent(HANDLE event);
 BOOL ResetEvent(HANDLE event);
 HANDLE CreateMutexA(LPSECURITY_ATTRIBUTES, BOOL initial_owner, LPCSTR name);
+HANDLE CreateMutexW(LPSECURITY_ATTRIBUTES, BOOL initial_owner, LPCWSTR name);
 BOOL ReleaseMutex(HANDLE mutex);
 HANDLE CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES, LPCWSTR name, DWORD flags, DWORD access);
 HANDLE CreateWaitableTimerW(LPSECURITY_ATTRIBUTES, BOOL manual_reset, LPCWSTR name);
@@ -101,3 +104,144 @@ void GetLocalTime(LPSYSTEMTIME time);
 void GetSystemTime(LPSYSTEMTIME time);
 UINT timeBeginPeriod(UINT period);
 UINT timeEndPeriod(UINT period);
+
+// ---- files (win32_files.cpp) ----
+// Paths are UTF-8 on the console. The W functions also take char paths, because a
+// std::filesystem::path's c_str() is char here where it is wchar_t on Windows.
+HANDLE CreateFileA(LPCSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD flags,
+                   HANDLE templ);
+HANDLE CreateFileW(LPCWSTR path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD flags,
+                   HANDLE templ);
+HANDLE CreateFileW(const char* path, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES, DWORD disposition, DWORD flags,
+                   HANDLE templ);
+BOOL ReadFile(HANDLE file, LPVOID buffer, DWORD bytes, LPDWORD read, LPOVERLAPPED overlapped);
+BOOL WriteFile(HANDLE file, LPCVOID buffer, DWORD bytes, LPDWORD written, LPOVERLAPPED overlapped);
+BOOL SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, PLARGE_INTEGER position, DWORD method);
+BOOL GetFileSizeEx(HANDLE file, PLARGE_INTEGER size);
+BOOL FlushFileBuffers(HANDLE file);
+BOOL SetEndOfFile(HANDLE file);
+BOOL DeleteFileA(LPCSTR path);
+BOOL DeleteFileW(LPCWSTR path);
+DWORD GetFileAttributesA(LPCSTR path);
+DWORD GetFileAttributesW(LPCWSTR path);
+BOOL GetFileAttributesExA(LPCSTR path, GET_FILEEX_INFO_LEVELS, LPVOID data);
+BOOL GetFileAttributesExW(LPCWSTR path, GET_FILEEX_INFO_LEVELS, LPVOID data);
+BOOL GetFileAttributesExW(const char* path, GET_FILEEX_INFO_LEVELS, LPVOID data);
+BOOL CreateDirectoryA(LPCSTR path, LPSECURITY_ATTRIBUTES);
+BOOL CreateDirectoryW(LPCWSTR path, LPSECURITY_ATTRIBUTES);
+BOOL MoveFileExA(LPCSTR from, LPCSTR to, DWORD flags);
+BOOL MoveFileExW(LPCWSTR from, LPCWSTR to, DWORD flags);
+BOOL MoveFileExW(const char* from, const char* to, DWORD flags);
+DWORD GetFullPathNameA(LPCSTR path, DWORD length, LPSTR buffer, LPSTR* file_part);
+DWORD GetPrivateProfileStringA(LPCSTR section, LPCSTR key, LPCSTR fallback, LPSTR out, DWORD size, LPCSTR file);
+
+// ---- strings ----
+// UTF-8 and wide strings. wchar_t is 32 bits on the console, so wide strings are UTF-32 here.
+int MultiByteToWideChar(UINT code_page, DWORD flags, LPCSTR in, int in_length, LPWSTR out, int out_length);
+int WideCharToMultiByte(UINT code_page, DWORD flags, LPCWSTR in, int in_length, LPSTR out, int out_length,
+                        LPCSTR default_char, BOOL* used_default);
+inline unsigned long long _strtoui64(const char* s, char** end, int base) { return strtoull(s, end, base); }
+
+// ---- modules, processes, environment, registry ----
+// No dynamic libraries on the console: LoadLibrary and GetModuleHandle of a DLL find nothing, so
+// every optional feature that probes for one switches itself off as it does on a PC without it.
+HMODULE LoadLibraryA(LPCSTR name);
+HMODULE LoadLibraryW(LPCWSTR name);
+HMODULE GetModuleHandleA(LPCSTR name);
+HMODULE GetModuleHandleW(LPCWSTR name);
+FARPROC GetProcAddress(HMODULE module, LPCSTR name);
+BOOL FreeLibrary(HMODULE module);
+DWORD GetModuleFileNameA(HMODULE module, LPSTR out, DWORD size);
+HANDLE OpenThread(DWORD access, BOOL inherit, DWORD id);
+HANDLE OpenProcess(DWORD access, BOOL inherit, DWORD id);
+BOOL GetThreadIdealProcessorEx(HANDLE thread, PPROCESSOR_NUMBER ideal);
+DWORD GetEnvironmentVariableA(LPCSTR name, LPSTR out, DWORD size);
+LSTATUS RegGetValueA(HKEY key, LPCSTR subkey, LPCSTR value, DWORD flags, LPDWORD type, PVOID data, LPDWORD size);
+LANGID GetUserDefaultUILanguage();
+void OutputDebugStringA(LPCSTR text);
+
+// ---- virtual memory and sections (win32_memory.cpp) ----
+// Reservations are the console's virtual ranges; committed pages are direct memory, allocated in 64 KiB
+// units and mapped over the reservation; a section's pages are direct memory that every view of it maps.
+// Pages are 16 KiB on the console: a protection change covers the whole 16 KiB page that holds the range.
+LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD type, DWORD protect);
+BOOL VirtualFree(LPVOID address, SIZE_T size, DWORD type);
+BOOL VirtualProtect(LPVOID address, SIZE_T size, DWORD protect, PDWORD old_protect);
+SIZE_T VirtualQuery(LPCVOID address, PMEMORY_BASIC_INFORMATION info, SIZE_T length);
+HANDLE CreateFileMappingW(HANDLE file, LPSECURITY_ATTRIBUTES, DWORD protect, DWORD size_high, DWORD size_low, LPCWSTR name);
+HANDLE CreateFileMappingA(HANDLE file, LPSECURITY_ATTRIBUTES, DWORD protect, DWORD size_high, DWORD size_low, LPCSTR name);
+LPVOID MapViewOfFileEx(HANDLE mapping, DWORD access, DWORD offset_high, DWORD offset_low, SIZE_T size, LPVOID address);
+LPVOID MapViewOfFile(HANDLE mapping, DWORD access, DWORD offset_high, DWORD offset_low, SIZE_T size);
+BOOL UnmapViewOfFile(LPCVOID address);
+// Write watch is not available: GetWriteWatch fails, and callers track writes by page protection.
+UINT GetWriteWatch(DWORD flags, PVOID base, SIZE_T size, PVOID* addresses, ULONG_PTR* count, LPDWORD granularity);
+UINT ResetWriteWatch(LPVOID base, SIZE_T size);
+BOOL IsBadReadPtr(const void* address, UINT_PTR size);
+BOOL ReadProcessMemory(HANDLE process, LPCVOID address, LPVOID buffer, SIZE_T size, SIZE_T* read);
+BOOL FlushInstructionCache(HANDLE process, LPCVOID address, SIZE_T size);
+
+// ---- exceptions (win32_exceptions.cpp) ----
+// Faults (SIGSEGV, SIGBUS, SIGILL, SIGFPE) reach the vectored handlers with a CONTEXT built from the
+// signal's machine context (and written back when a handler returns EXCEPTION_CONTINUE_EXECUTION), then
+// the innermost __try of the thread, then the unhandled-exception filter; with none of them taking it,
+// the signal's default action ends the title as before.
+PVOID AddVectoredExceptionHandler(ULONG first, PVECTORED_EXCEPTION_HANDLER handler);
+ULONG RemoveVectoredExceptionHandler(PVOID handle);
+LPTOP_LEVEL_EXCEPTION_FILTER SetUnhandledExceptionFilter(LPTOP_LEVEL_EXCEPTION_FILTER filter);
+[[noreturn]] void RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR* arguments);
+void RtlCaptureContext(PCONTEXT context);
+
+// __try / __except: the guarded block runs after a sigsetjmp; a fault no vectored handler takes inside
+// it jumps back and the __except block runs. The filter expression is not evaluated (the runtime's are
+// all EXCEPTION_EXECUTE_HANDLER). As with setjmp, locals changed in the block and read in the handler
+// should be volatile.
+#include <csetjmp>
+namespace win32 {
+struct TryFrame {
+    sigjmp_buf jump;
+    TryFrame* outer;
+    TryFrame();
+    ~TryFrame();
+};
+}  // namespace win32
+#ifndef WIN32_COMPAT_NO_TRY   // (host tests: libstdc++ has a __try macro of its own)
+#define __try if (::win32::TryFrame win32_try_frame_; sigsetjmp(win32_try_frame_.jump, 1) == 0)
+#define __except(filter) else
+#endif
+
+// ---- fibers (win32_fibers.cpp) ----
+// Fibers switch with a few instructions (the callee-saved registers, MXCSR and the x87 control word);
+// their stacks are committed memory from VirtualAlloc.
+LPVOID CreateFiber(SIZE_T stack_size, LPFIBER_START_ROUTINE start, LPVOID parameter);
+LPVOID ConvertThreadToFiber(LPVOID parameter);
+BOOL ConvertFiberToThread();
+void SwitchToFiber(LPVOID fiber);
+void DeleteFiber(LPVOID fiber);
+PVOID GetCurrentFiber();
+PVOID GetFiberData();
+
+// ---- unwinding (win32_exceptions.cpp) ----
+// Windows unwinds with the image's unwind tables; the console's build keeps frame pointers instead, so
+// every function "has an entry" and one unwind step follows the saved frame pointer: Rip = [Rbp+8],
+// Rsp = Rbp+16, Rbp = [Rbp]. The walk ends (Rip = 0) at a null or unreadable frame.
+PRUNTIME_FUNCTION RtlLookupFunctionEntry(DWORD64 pc, PDWORD64 image_base, PUNWIND_HISTORY_TABLE history);
+PEXCEPTION_ROUTINE RtlVirtualUnwind(DWORD type, DWORD64 image_base, DWORD64 pc, PRUNTIME_FUNCTION entry, PCONTEXT context,
+                                    PVOID* handler_data, PDWORD64 establisher, PKNONVOLATILE_CONTEXT_POINTERS pointers);
+
+// ---- thread diagnostics: another thread's context cannot be read on the console ----
+inline BOOL GetThreadContext(HANDLE, PCONTEXT) {
+    SetLastError(ERROR_NOT_SUPPORTED);
+    return FALSE;
+}
+// The calling thread's CPU time, in nanoseconds (Windows counts cycles; the runtime compares them only).
+BOOL QueryThreadCycleTime(HANDLE thread, PULONG64 cycles);
+
+// ---- module of an address, handle counts (diagnostics) ----
+// Every address of the program belongs to its one module.
+BOOL GetModuleHandleExA(DWORD flags, LPCSTR name, HMODULE* module);
+BOOL GetModuleHandleExW(DWORD flags, LPCWSTR name, HMODULE* module);
+inline BOOL GetProcessHandleCount(HANDLE, PDWORD count) {
+    if (count) *count = 0;
+    return TRUE;
+}
+inline DWORD GetGuiResources(HANDLE, DWORD) { return 0; }

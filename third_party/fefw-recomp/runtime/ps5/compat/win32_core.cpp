@@ -23,21 +23,16 @@
 
 #include <ps5platform/kernel.h>
 
-#include "windows.h"
+#include "win32_internal.h"
+
+using win32::Object;
+using win32::release;
 
 namespace {
 
 thread_local DWORD tl_error = 0;
 
 // ---- objects --------------------------------------------------------------------------------------
-struct Object {
-    std::atomic<int> refs{1};
-    virtual ~Object() = default;
-};
-
-void release(Object* object) {
-    if (object && object->refs.fetch_sub(1, std::memory_order_acq_rel) == 1) delete object;
-}
 
 struct Waitable : Object {
     pthread_mutex_t mutex = PTHREAD_MUTEX_INITIALIZER;
@@ -279,6 +274,20 @@ long processors() {
 DWORD GetLastError() { return tl_error; }
 void SetLastError(DWORD error) { tl_error = error; }
 
+void win32::set_error_from_errno(int error) {
+    switch (error) {
+        case 0: SetLastError(ERROR_SUCCESS); break;
+        case ENOENT: SetLastError(ERROR_FILE_NOT_FOUND); break;
+        case ENOTDIR: SetLastError(ERROR_PATH_NOT_FOUND); break;
+        case EACCES: case EPERM: case EROFS: SetLastError(ERROR_ACCESS_DENIED); break;
+        case EBADF: SetLastError(ERROR_INVALID_HANDLE); break;
+        case ENOMEM: SetLastError(ERROR_NOT_ENOUGH_MEMORY); break;
+        case EEXIST: SetLastError(ERROR_ALREADY_EXISTS); break;
+        case EINVAL: SetLastError(ERROR_INVALID_PARAMETER); break;
+        default: SetLastError(0x20000000u | DWORD(error));   // customer bit: the errno, for logs
+    }
+}
+
 // ---- handles --------------------------------------------------------------------------------------
 BOOL CloseHandle(HANDLE handle) {
     if (!handle || handle == INVALID_HANDLE_VALUE || handle == kCurrentThread) {
@@ -394,6 +403,8 @@ HANDLE CreateMutexA(LPSECURITY_ATTRIBUTES, BOOL initial_owner, LPCSTR) {
     SetLastError(ERROR_SUCCESS);
     return m;
 }
+
+HANDLE CreateMutexW(LPSECURITY_ATTRIBUTES a, BOOL initial_owner, LPCWSTR) { return CreateMutexA(a, initial_owner, nullptr); }
 
 BOOL ReleaseMutex(HANDLE mutex) {
     auto* m = dynamic_cast<Mutex*>(static_cast<Object*>(mutex));
@@ -832,3 +843,13 @@ void GetSystemTime(LPSYSTEMTIME out) {
 
 UINT timeBeginPeriod(UINT) { return TIMERR_NOERROR; }
 UINT timeEndPeriod(UINT) { return TIMERR_NOERROR; }
+
+BOOL QueryThreadCycleTime(HANDLE thread, PULONG64 cycles) {
+    timespec t{};
+    if (!cycles || !(thread == kCurrentThread || thread_of(thread) == self()) || clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t) != 0) {
+        if (cycles) *cycles = 0;
+        return FALSE;
+    }
+    *cycles = uint64_t(t.tv_sec) * 1000000000ull + uint64_t(t.tv_nsec);
+    return TRUE;
+}
