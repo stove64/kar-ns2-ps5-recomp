@@ -36,13 +36,17 @@ CHANGES = [
      "    case Core::Frontend::WindowSystemType::Headless:\n        break;\n#ifdef _WIN32",
      "    case Core::Frontend::WindowSystemType::Headless:\n        break;\n"
      "#ifdef N2DEN_PS5  // kar-ns2-ps5-recomp\n    case Core::Frontend::WindowSystemType::PS5:\n"
-     "        extensions.push_back(VK_KHR_DISPLAY_EXTENSION_NAME);\n        break;\n#elif defined(_WIN32)"),
+     "        extensions.push_back(VK_KHR_DISPLAY_EXTENSION_NAME);\n        break;\n"
+     "#elif defined(N2DEN_NO_WINDOW_SYSTEM)  // kar-ns2-ps5-recomp: the host build's headless smoke test\n"
+     "#elif defined(_WIN32)"),
     ("src/video_core/vulkan_common/vulkan_surface.cpp",
      "    VkSurfaceKHR unsafe_surface = VkSurfaceKHR{};\n\n#ifdef _WIN32",
      "    VkSurfaceKHR unsafe_surface = VkSurfaceKHR{};\n\n"
      "#ifdef N2DEN_PS5  // kar-ns2-ps5-recomp: ps5_display_surface.cpp\n"
      "    if (window_info.type == Core::Frontend::WindowSystemType::PS5) {\n"
-     "        unsafe_surface = CreatePs5DisplaySurface(instance);\n    }\n#elif defined(_WIN32)"),
+     "        unsafe_surface = CreatePs5DisplaySurface(instance);\n    }\n"
+     "#elif defined(N2DEN_NO_WINDOW_SYSTEM)  // kar-ns2-ps5-recomp: the host build's headless smoke test\n"
+     "#elif defined(_WIN32)"),
     ("src/video_core/vulkan_common/vulkan_surface.cpp",
      "namespace Vulkan {\n",
      "namespace Vulkan {\n\n#ifdef N2DEN_PS5  // kar-ns2-ps5-recomp\nVkSurfaceKHR CreatePs5DisplaySurface(const vk::Instance& instance);\n#endif\n"),
@@ -73,6 +77,15 @@ CHANGES = [
      "#elif defined(__HAIKU__)\n#define VK_USE_PLATFORM_XCB_KHR\n#else",
      "#elif defined(__HAIKU__)\n#define VK_USE_PLATFORM_XCB_KHR\n"
      "#elif defined(N2DEN_PS5) || defined(N2DEN_NO_WINDOW_SYSTEM)  // kar-ns2-ps5-recomp: VK_KHR_display only\n#else"),
+
+    # 2b. The embedding API reads one switch through Win32 outside a Windows-only block.
+    ("src/nvnhle/embed.cpp",
+     "        if (::GetEnvironmentVariableA(\"EDEN_NX2_NVN_FIRST_START_HOLD\", off, sizeof off) > 0 && off[0] == '0') {",
+     "#ifdef _WIN32\n"
+     "        if (::GetEnvironmentVariableA(\"EDEN_NX2_NVN_FIRST_START_HOLD\", off, sizeof off) > 0 && off[0] == '0') {\n"
+     "#else  // kar-ns2-ps5-recomp: the C library's environment is the process's\n"
+     "        if (const char* v = std::getenv(\"EDEN_NX2_NVN_FIRST_START_HOLD\"); v != nullptr && v[0] == '0') {\n"
+     "#endif"),
 
     # 5. Portability (any compiler but MSVC, which brings these in through other headers).
     ("src/shader_recompiler/ir_opt/global_memory_to_storage_buffer_pass.cpp",

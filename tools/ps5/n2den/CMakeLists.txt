@@ -100,13 +100,22 @@ set(COMMON_FILES
     fs/file.cpp fs/fs.cpp fs/fs_util.cpp fs/path_util.cpp hex_util.cpp nx2_sampler.cpp logging.cpp memory_detect.cpp
     multi_level_page_table.cpp memory_census.cpp page_table.cpp param_package.cpp galaxia_ledger.cpp settings.cpp
     settings_common.cpp settings_input.cpp sparse_large_vector.cpp stb.cpp steady_clock.cpp stream.cpp string_util.cpp
-    thread.cpp time_zone.cpp random.cpp uuid.cpp cpu_features.cpp x64/rdtsc.cpp)
+    thread.cpp time_zone.cpp random.cpp uuid.cpp cpu_features.cpp x64/rdtsc.cpp zstd_compression.cpp
+    diag_request.cpp frame_stats.cpp hdr.cpp diag_image.cpp frame_capture_list.cpp)
 list(TRANSFORM COMMON_FILES PREPEND ${SRC}/common/)
 add_library(common STATIC ${COMMON_FILES} ${CMAKE_CURRENT_BINARY_DIR}/scm_rev.cpp)
 target_link_libraries(common PUBLIC fmt::fmt stb header_libs)
 find_package(Threads)
 if (Threads_FOUND)
     target_link_libraries(common PUBLIC Threads::Threads)
+endif()
+
+# On the console the title links the runtime's zstd; the host build compiles its own for the smoke test.
+if (NOT N2DEN_PS5)
+    file(GLOB ZSTD_SOURCES ${ZSTD_LIB}/common/*.c ${ZSTD_LIB}/decompress/*.c ${ZSTD_LIB}/compress/*.c)
+    add_library(zstd_host STATIC ${ZSTD_SOURCES})
+    target_compile_definitions(zstd_host PRIVATE ZSTD_DISABLE_ASM ZSTD_MULTITHREAD=0)
+    target_link_libraries(common PUBLIC zstd_host)
 endif()
 
 add_library(gpu_logging STATIC ${VC}/gpu_logging/gpu_logging.cpp ${VC}/gpu_logging/gpu_state_capture.cpp)
@@ -172,9 +181,7 @@ target_link_libraries(n2den_nvnhle_host_defaults PUBLIC n2den_nvnhle)
 # The library's own end-to-end test (headless device, a clear and a copy through the NVN layer), on the host only.
 if (NOT N2DEN_PS5)
     add_executable(nvnhle_smoke ${SRC}/nvnhle/smoke/smoke.cpp)
-    target_compile_options(nvnhle_smoke PRIVATE "SHELL:-include ${SRC}/nvnhle/nvnhle_prefix.h")
-    file(GLOB ZSTD_SOURCES ${ZSTD_LIB}/common/*.c ${ZSTD_LIB}/decompress/*.c ${ZSTD_LIB}/compress/*.c)
-    add_library(zstd_host STATIC ${ZSTD_SOURCES})
-    target_compile_definitions(zstd_host PRIVATE ZSTD_DISABLE_ASM ZSTD_MULTITHREAD=0)
-    target_link_libraries(nvnhle_smoke PRIVATE n2den_nvnhle n2den_nvnhle_host_defaults zstd_host ${CMAKE_DL_LIBS})
+    target_compile_options(nvnhle_smoke PRIVATE "SHELL:-include ${SRC}/nvnhle/nvnhle_prefix.h"
+                           "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/host_smoke_shim.h")
+    target_link_libraries(nvnhle_smoke PRIVATE n2den_nvnhle n2den_nvnhle_host_defaults ${CMAKE_DL_LIBS})
 endif()
