@@ -80,6 +80,20 @@ bool log_to_pc() {
     setvbuf(stderr, nullptr, _IOLBF, 0);
     return true;
 }
+// Whether /app0/launch.env has this line (xc2_boot.cpp reads the file itself, after the arguments are chosen).
+bool launch_env_says(const char* line) {
+    FILE* f = std::fopen("/app0/launch.env", "r");
+    if (!f) return false;
+    char buf[512];
+    bool found = false;
+    while (!found && std::fgets(buf, sizeof buf, f)) {
+        size_t n = std::strlen(buf);
+        while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) buf[--n] = 0;
+        found = std::strcmp(buf, line) == 0;
+    }
+    std::fclose(f);
+    return found;
+}
 }  // namespace
 
 int main(int, char**) {
@@ -88,8 +102,9 @@ int main(int, char**) {
     // The title starts with flush-to-zero and denormals-are-zero; the game's code expects IEEE arithmetic.
     _mm_setcsr(0x1F80);
     chdir("/app0");
-    // Stage 1 (docs/PS5-PORT.md): the runtime's own NVN back end, rendering off-screen.
+    // n2den (NXRT_NVN_BACKEND=n2den in launch.env) presents on the TV; the runtime's own NVN back end (stage 1) renders
+    // off-screen, so the title asks for headless mode only then.
     char exe[] = "/app0/eboot.bin", gfx[] = "--gfx", mode[] = "headless";
     char* argv[] = {exe, gfx, mode, nullptr};
-    return xc2_stub_main(3, argv);
+    return xc2_stub_main(launch_env_says("NXRT_NVN_BACKEND=n2den") ? 1 : 3, argv);
 }

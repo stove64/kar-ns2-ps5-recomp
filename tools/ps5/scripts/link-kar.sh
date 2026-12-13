@@ -9,6 +9,7 @@
 # the heap and thread wraps, the libc names bound to ps5_*), the native tool's conversion and signing.
 #   BUILD/lift/objects.rsp       the lifted game code (build-kar.sh, lift_ninja.py)
 #   BUILD/runtime/libnxrt_ps5.a  the runtime (third_party/fefw-recomp/runtime/ps5)
+#   BUILD/n2den/lib*.a           n2den's NVN-HLE renderer and its libraries (tools/ps5/n2den)
 # and, compiled here, the title's start (tools/ps5/title/kar_main.cpp) and the module table (xc2/src/xc2_stub.cpp).
 set -euo pipefail
 build=$1 vulkan=$2 sdk=$3 repo=$4 title_id=$5 title_name=$6
@@ -22,6 +23,13 @@ for file in "$archive" "$tool" "$sdk/bin/prospero-lld" "$vulkan/tools/radv-link.
     [[ -e $file ]] || { echo "missing: $file" >&2; exit 2; }
 done
 mkdir -p "$work/obj" "$work/stubs"
+# n2den's NVN-HLE and what it needs (build-kar.sh's n2den step, tools/ps5/n2den), and libc++'s experimental part (its
+# std::jthread). One group: the libraries reference each other.
+n2den_libs=()
+for library in n2den_nvnhle n2den_nvnhle_host_defaults gpu_logging shader_recompiler sirit common fmt stb bc_decoder; do
+    [[ -f $build/n2den/lib$library.a ]] || { echo "missing: $build/n2den/lib$library.a" >&2; exit 2; }
+    n2den_libs+=("$build/n2den/lib$library.a")
+done
 cc() { PS5_PAYLOAD_SDK="$sdk" sh "$vulkan/tooling/prospero-clang18" "$@"; }
 
 # The CRT, and the AGC imports RADV makes (link-title.sh does the same).
@@ -58,6 +66,7 @@ fi
     -e _start -o "$work/llvm-pie.elf" \
     "$work/obj/app_crt.o" "$work/obj/kar_main.o" "$work/obj/xc2_stub.o" @"$build/lift/objects.rsp" \
     "$build/runtime/libnxrt_ps5.a" \
+    --start-group "${n2den_libs[@]}" --end-group "$sdk/target/lib/libc++experimental.a" \
     "$work/stubs/libSceAgc.so" "$work/stubs/libSceAgcDriver.so" \
     "${radv_link_inputs[@]}" \
     --as-needed "$sdk"/target/lib/*.so

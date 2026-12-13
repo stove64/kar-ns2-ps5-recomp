@@ -57,13 +57,26 @@ fetch_git https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.4
 fetch_git https://github.com/ocornut/imgui v1.92.9b imgui
 echo "  ok"
 
+# ---- n2den ------------------------------------------------------------------------------------------------------------
+# n2den's NVN-HLE, the renderer Kirby uses on PC (tools/ps5/n2den): its source from the kar-ns2-recomp release, patched for
+# the console, and the libraries it needs; built as static libraries that link.sh puts into the title.
+step "n2den (NVN-HLE renderer)"
+N2DEN_SRC="$DEPS/n2den-nvnhle-src-0.5.2"
+bash "$REPO/tools/ps5/n2den/fetch-n2den.sh" "$DEPS" | tail -1
+cmake -S "$REPO/tools/ps5/n2den" -B "$BUILD/n2den" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$SDK/toolchain/prospero.cmake" -DCMAKE_BUILD_TYPE=Release -DN2DEN_PS5=ON \
+    -DN2DEN_SRC="$N2DEN_SRC" -DN2DEN_DEPS="$DEPS" > "$BUILD/n2den.configure.log"
+ninja -C "$BUILD/n2den" -j "$JOBS" n2den_nvnhle n2den_nvnhle_host_defaults | grep -v "^\[" || true
+[[ -f $BUILD/n2den/libn2den_nvnhle.a && -f $BUILD/n2den/libn2den_nvnhle_host_defaults.a ]] ||
+    { echo "n2den did not build" >&2; exit 1; }
+
 # ---- runtime ----------------------------------------------------------------------------------------------------------
 step "runtime (libnxrt_ps5.a, against $RECOMP_INCLUDE)"
-if [[ ! -f $BUILD/runtime/build.ninja ]]; then
-    cmake -S "$REPO/third_party/fefw-recomp/runtime/ps5" -B "$BUILD/runtime" -G Ninja \
-        -DCMAKE_TOOLCHAIN_FILE="$SDK/toolchain/prospero.cmake" -DCMAKE_BUILD_TYPE=Release \
-        -DNXRT_PS5_DEPS="$DEPS" -DNXRT_RECOMP_INCLUDE="$RECOMP_INCLUDE" -DCMAKE_VERBOSE_MAKEFILE=OFF > "$BUILD/runtime.configure.log"
-fi
+# Configured every time (a few seconds): a folder configured before n2den existed picks up NXRT_PS5_N2DEN_INCLUDE.
+cmake -S "$REPO/third_party/fefw-recomp/runtime/ps5" -B "$BUILD/runtime" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$SDK/toolchain/prospero.cmake" -DCMAKE_BUILD_TYPE=Release \
+    -DNXRT_PS5_DEPS="$DEPS" -DNXRT_RECOMP_INCLUDE="$RECOMP_INCLUDE" -DNXRT_PS5_N2DEN_INCLUDE="$N2DEN_SRC/src" \
+    -DCMAKE_VERBOSE_MAKEFILE=OFF > "$BUILD/runtime.configure.log"
 ninja -C "$BUILD/runtime" -j "$JOBS" | grep -v "^\[" || true
 [[ -f $BUILD/runtime/libnxrt_ps5.a ]] || { echo "the runtime did not build" >&2; exit 1; }
 

@@ -6,6 +6,12 @@
 #include <cstdio>
 #include <cstdlib>
 #include "win32_types.h"
+#include <strings.h>
+
+// MSVC's case-insensitive string compares, as the C library has them.
+inline int _stricmp(const char* a, const char* b) { return strcasecmp(a, b); }
+inline int _strnicmp(const char* a, const char* b, size_t n) { return strncasecmp(a, b, n); }
+inline char* _strdup(const char* s) { return strdup(s); }
 
 // ---- errors ----
 DWORD GetLastError();

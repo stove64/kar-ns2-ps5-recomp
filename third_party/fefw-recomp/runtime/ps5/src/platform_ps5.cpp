@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // PS5 build only: the platform layer (include/nxrt/platform.h) on the console, in place of src/gfx/platform.cpp (SDL3).
-// Stage 1 of docs/PS5-PORT.md: no window (the boot runs with --gfx headless), no pad. The display, the pad and the
-// Vulkan surface on the display plane come with stage 2.
+// The "window" is the TV: create_window succeeds without making anything, and its size is the display's one mode,
+// 3840x2160. n2den presents on the display plane itself (tools/ps5/n2den/ps5_display_surface.cpp), so there is no
+// window handle and no surface here. Stage 1 ran with --gfx headless and never asked for a window.
 #include "nxrt/platform.h"
 
 #include <time.h>
@@ -10,7 +11,8 @@
 
 namespace nxrt::platform {
 namespace {
-std::atomic<bool> g_init{false}, g_quit{false};
+std::atomic<bool> g_init{false}, g_quit{false}, g_window{false};
+constexpr int kDisplayWidth = 3840, kDisplayHeight = 2160;
 }  // namespace
 
 bool init(const InitOptions&) {
@@ -20,21 +22,24 @@ bool init(const InitOptions&) {
 void shutdown() { g_init.store(false); }
 bool initialised() { return g_init.load(); }
 
-bool create_window(const WindowDesc&) { return false; }
-void destroy_window() {}
-bool has_window() { return false; }
+bool create_window(const WindowDesc&) {
+    g_window.store(true);
+    return true;
+}
+void destroy_window() { g_window.store(false); }
+bool has_window() { return g_window.load(); }
 void* native_window() { return nullptr; }
 void* native_hinstance() { return nullptr; }
 void* native_hwnd() { return nullptr; }
 void set_window_title(const char*) {}
 void pixel_size(int* w, int* h) {
-    if (w) *w = 0;
-    if (h) *h = 0;
+    if (w) *w = g_window.load() ? kDisplayWidth : 0;
+    if (h) *h = g_window.load() ? kDisplayHeight : 0;
 }
 bool set_window_size(int, int) { return false; }
 bool minimized() { return false; }
 bool focused() { return true; }
-bool visible() { return false; }
+bool visible() { return g_window.load(); }
 bool set_fullscreen(FullscreenMode, int, int, float) { return false; }
 FullscreenMode fullscreen_mode() { return FullscreenMode::Exclusive; }
 float display_refresh_hz() { return 60.0f; }

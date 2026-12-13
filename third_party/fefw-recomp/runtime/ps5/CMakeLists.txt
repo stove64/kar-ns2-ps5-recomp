@@ -85,3 +85,16 @@ include_directories("${DAV1D}/include")
 add_library(nxrt_ps5 STATIC ${RUNTIME_SOURCES} ${GAME_SOURCES} ${COMPAT_SOURCES} ${PS5_SOURCES}
     ${THIRD_PARTY_SOURCES} ${ZSTD_SOURCES} ${DAV1D_SOURCES} ${BOOT_SOURCES})
 target_compile_options(nxrt_ps5 PRIVATE -O2 -g1 -w)
+
+# n2den's NVN-HLE (the renderer Kirby uses on PC), built for the console by tools/ps5/n2den: NXRT_PS5_N2DEN_INCLUDE is
+# the folder that holds nvnhle/embed.h (n2den's src/). The library itself is linked into the title (link-kar.sh).
+set(NXRT_PS5_N2DEN_INCLUDE "" CACHE PATH "folder with nvnhle/embed.h (n2den's src/), empty: no n2den")
+if(NXRT_PS5_N2DEN_INCLUDE)
+    if(NOT EXISTS "${NXRT_PS5_N2DEN_INCLUDE}/nvnhle/embed.h")
+        message(FATAL_ERROR "NXRT_PS5_N2DEN_INCLUDE=${NXRT_PS5_N2DEN_INCLUDE} has no nvnhle/embed.h")
+    endif()
+    set_property(SOURCE "${RUNTIME}/src/gfx/nvn/nvn_n2den.cpp" "${RUNTIME}/src/gfx/nvn/nvn_debug_tools.cpp"
+                 APPEND PROPERTY INCLUDE_DIRECTORIES "${NXRT_PS5_N2DEN_INCLUDE}")
+    target_compile_definitions(nxrt_ps5 PRIVATE NXRT_HAVE_N2DEN)
+    message(STATUS "nxrt_ps5: n2den NVN-HLE from ${NXRT_PS5_N2DEN_INCLUDE}")
+endif()

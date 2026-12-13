@@ -3669,11 +3669,18 @@ int main(int argc, char **argv) {
     g_rtld_base = module_base("rtld");
     if (nvn_n2den) {
         nxrt::nvn::n2den::StartDesc nd;
+#ifdef NXRT_PS5
+        // The console: no window; n2den presents on the display plane at the TV's one mode (tools/ps5/n2den).
+        nd.native_window = nullptr;
+        nd.width = 3840;
+        nd.height = 2160;
+#else
         nd.native_window = nxrt::platform::native_hwnd();
         RECT rc{};
         ::GetClientRect(static_cast<HWND>(nd.native_window), &rc);
         nd.width = static_cast<uint32_t>(rc.right - rc.left);
         nd.height = static_cast<uint32_t>(rc.bottom - rc.top);
+#endif
         nd.program_id = game_kar ? 0x040077201BE50000ull : game_xcde ? 0x0400FF500E34A001ull : 0x0400E95004038001ull;
         nd.sdk_image = reinterpret_cast<const uint8_t*>(g_sdk_base);
         nd.sdk_image_size = static_cast<size_t>(sdk_image_size);

@@ -256,6 +256,30 @@ void OverlayRelease(void* user) { static_cast<gfx::Overlay*>(user)->release_fore
 // 2026-11-28 on a fresh package install). The splash then shows NVN-HLE's own count of background builds (GetPipelineBuilds)
 // and a clock, and closes once that queue has stayed empty for a few seconds.
 // The window belongs to the game window (owned, not top-most): it stays above the game only, hides with it, and follows it.
+#ifdef NXRT_PS5
+// The console has no desktop to put the splash window on: the progress goes to the log instead (one line per tenth of the
+// pipeline builds), and the TV stays on whatever the game last presented.
+namespace splash {
+HWND g_owner = nullptr;
+int g_last_tenth = -1;
+void OnProgress(void*, int stage, size_t value, size_t total) {
+    if (stage == 2) {
+        NXLOG_I(kTag, "pipelines: preload complete");
+        return;
+    }
+    if (stage != 5 || total == 0) return;
+    const int tenth = static_cast<int>(value * 10 / total);
+    if (tenth != g_last_tenth) {
+        g_last_tenth = tenth;
+        NXLOG_I(kTag, "pipelines: %zu of %zu built", value, total);
+    }
+}
+void OpenIfFirstStart(const std::string& data_dir, uint64_t program_id) {
+    NXLOG_I(kTag, "data folder %s, program %016llx", data_dir.c_str(), static_cast<unsigned long long>(program_id));
+}
+void Close() {}
+}  // namespace splash
+#else
 namespace splash {
 std::atomic<size_t> g_done{0}, g_total{0};
 std::atomic<bool> g_open{false}, g_closing{false};
@@ -574,6 +598,7 @@ void OpenIfFirstStart(const std::string& data_dir, uint64_t program_id) {
     }
 }
 }  // namespace splash
+#endif  // NXRT_PS5
 }  // namespace
 
 bool available() { return true; }
@@ -677,9 +702,13 @@ bool set_setting(const char* key, const char* value) { return N2denNvnhle::SetSe
 std::string get_setting(const char* key) { return N2denNvnhle::GetSetting(key); }
 
 void set_splash_theme(const SplashTheme& t) {
+#ifdef NXRT_PS5
+    (void)t;   // no splash window on the console
+#else
     const auto c = [](uint32_t rgb) { return RGB((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff); };
     splash::kBg = c(t.bg); splash::kBorder = c(t.border); splash::kSunken = c(t.sunken);
     splash::kText = c(t.text); splash::kDim = c(t.dim); splash::kGold = c(t.bar); splash::kGoldDeep = c(t.bar_deep);
+#endif
 }
 
 void set_overlay(gfx::Overlay* overlay) {
