@@ -376,7 +376,7 @@ std::string save_dir() {
     if (!d.empty()) return d;
     const char* appdata = std::getenv("APPDATA");
     const char* folder = game::info().save_folder;
-    return std::string(appdata && *appdata ? appdata : ".") + "\\" + (folder && *folder ? folder : "nxrt") + "\\save";
+    return std::string(appdata && *appdata ? appdata : ".") + "/" + (folder && *folder ? folder : "nxrt") + "/save";
 }
 
 // [fs] tag_textures: the last file name a **guest thread** read (HANDOVER 87). The NVN layer copies it into the textures that thread

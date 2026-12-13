@@ -3629,7 +3629,7 @@ int main(int argc, char **argv) {
     // 1+2. map and register
     uint64_t sdk_image_size = 0;
     for (const ModEntry &g : module_table()) {
-        const std::string path = exefs + "\\" + g.file;
+        const std::string path = exefs + "/" + g.file;
         if (!file_exists(path)) die("module file not found: %s", path.c_str());
         nxrt::LoadOptions lo;
         lo.name = g.file;
@@ -4363,7 +4363,7 @@ int main(int argc, char **argv) {
     // NRO modules (nxrt/ro.h): the game's own nn::ro relocates them after ldr:ro maps them, and protects their RELRO itself
     // (nn::ro::ProtectRelro). The loader made that range read-only after linking: give the data segment back its write access.
     if (game_kar) {
-        const std::string path = exefs + "\\effectscript";
+        const std::string path = exefs + "/effectscript";
         uint32_t seg[3] = {};   // NSO data segment header: file offset, memory offset, size
         if (FILE* f = std::fopen(path.c_str(), "rb")) {
             if (std::fseek(f, 0x30, SEEK_SET) != 0 || std::fread(seg, 4, 3, f) != 3) seg[2] = 0;

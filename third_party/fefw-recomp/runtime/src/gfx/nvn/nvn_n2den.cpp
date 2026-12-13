@@ -593,7 +593,7 @@ bool start(const StartDesc& desc, std::string* error) {
         const DWORD n = ::GetModuleFileNameA(nullptr, exe, MAX_PATH);
         std::string dir(exe, n);
         const size_t slash = dir.find_last_of("\\/");
-        data_dir = (slash == std::string::npos ? std::string{"."} : dir.substr(0, slash)) + "\\user";
+        data_dir = (slash == std::string::npos ? std::string{"."} : dir.substr(0, slash)) + "/user";
     }
     info.data_directory = data_dir.c_str();
     info.host.guest_clock_ticks = ClockTicks;
