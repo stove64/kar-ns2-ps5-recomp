@@ -115,7 +115,7 @@ bool dispatch(EXCEPTION_RECORD* record, CONTEXT* context) {
         const LONG f = filter(&pointers);
         --tl_depth;
         if (f == EXCEPTION_CONTINUE_EXECUTION) return true;
-        if (f == EXCEPTION_EXECUTE_HANDLER) _exit(int(record->ExceptionCode));
+        if (f == EXCEPTION_EXECUTE_HANDLER) win32::shell_exit(int(record->ExceptionCode));
     }
     return false;
 }
@@ -208,8 +208,7 @@ void RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR* argum
         // only non-continuable ones, so this is never reached.
     }
     std::fprintf(stderr, "[nxrt] unhandled exception 0x%08x\n", static_cast<unsigned>(code));
-    std::fflush(stderr);
-    std::abort();
+    win32::shell_exit(int(code));
 }
 
 // ---- unwinding by frame pointers ------------------------------------------------------------------

@@ -1,4 +1,41 @@
-# PS5 port tooling: the build image and the probe title
+# PS5 port tooling: the build image, the probe title and the Kirby build
+
+Two titles come out of this folder: **the probe** (below), which checked the console for what the port needs, and
+**Kirby Air Riders** itself (next section), built from your own release install. `docs/PS5-PORT.md` has the plan
+and where it stands.
+
+## Kirby Air Riders (stage 1: the game runs off-screen)
+
+What you need: this repository checked out, the build image and stack from the probe's steps below (`all` once),
+and your Kirby Air Riders release install (the folder with `kar-launcher.exe`, after **Build** has finished; its
+`build\lift` is the game code lifted from your dump).
+
+1. In this folder, add your install folder to `.env` (beside `LOG_HOST`):
+
+   ```powershell
+   Add-Content .env "KAR_INSTALL=C:\path\to\kar-ns2-recomp-0.1.5-windows-x64"
+   ```
+
+2. Build:
+
+   ```powershell
+   docker compose build
+   docker compose run --rm kar-ps5 kar
+   ```
+
+   The first run compiles the runtime and about 1,850 files of game code: tens of minutes. Later runs only
+   recompile what changed. The title folder is `out\PPSA97292` (without the RomFS).
+
+3. With ps5upload, copy `out\PPSA97292` to `/data/homebrew/PPSA97292`, and once, the `romfs` folder of your install
+   to `/data/homebrew/PPSA97292/romfs`.
+
+4. Start `python log_server.py`, then **KAR Recomp** from the home screen. The game's log arrives on your PC (and is
+   kept in `logs\`); it is also written to `/data/homebrew/PPSA97292/work/logs` on the console.
+
+Stage 1 has no picture: the game runs with the runtime's own renderer, off-screen, until its first problem. The
+log says how far it got.
+
+## The probe
 
 Before porting the Kirby Air Riders recomp (kar-ns2-recomp) to the PS5, this checks the
 two things the port depends on, on your own console:
@@ -20,7 +57,9 @@ No game files are involved in this step.
 | `docker/Dockerfile`, `compose.yaml` | the build image (Arch Linux, the host the PS5 Vulkan stack is developed on) |
 | `scripts/` | clone and build the stack, make the title, add the probe, build it |
 | `probe/` | the probe: `recomp_probe.cpp` (the checks), `log_sink.cpp` (log to your PC) |
-| `log_server.py` | receives the log on your PC |
+| `log_server.py` | receives the log on your PC (the probe's and the game's) |
+| `scripts/build-kar.sh`, `link-kar.sh`, `lift_ninja.py`, `title_files.py` | the Kirby build (`kar`) |
+| `title/` | the Kirby title's start (`kar_main.cpp`) and `launch.env` |
 
 ## 1. Build (on your Docker PC)
 

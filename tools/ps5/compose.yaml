@@ -1,5 +1,6 @@
 # docker compose run --rm kar-ps5 all     (first time: clones and builds everything)
-# docker compose run --rm kar-ps5 build   (after a change)
+# docker compose run --rm kar-ps5 build   (the probe title, after a change)
+# docker compose run --rm kar-ps5 kar     (Kirby Air Riders; needs KAR_INSTALL in .env)
 #
 # The stack and its RADV build live in the kar-ps5-work volume, so they survive between
 # runs; the finished title folder lands in ./out on your PC.
@@ -17,9 +18,15 @@ services:
       LOG_HOST: ${LOG_HOST:-}
       LOG_PORT: ${LOG_PORT:-9944}
       TITLE_ID: ${TITLE_ID:-PPSA97291}
+      KAR_TITLE_ID: ${KAR_TITLE_ID:-PPSA97292}
+      JOBS: ${JOBS:-}
     volumes:
       - kar-ps5-work:/work
       - ./out:/work/out
+      # This repository (the scripts, the runtime), and your release install folder (its build/lift, the ExeFS, the
+      # fonts and the nxrecomp headers the game was lifted against): both read-only.
+      - ../..:/repo:ro
+      - ${KAR_INSTALL:-./no-install}:/kar:ro
 
 volumes:
   kar-ps5-work:

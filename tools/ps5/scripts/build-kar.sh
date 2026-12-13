@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Build Kirby Air Riders for the PS5 (docs/PS5-PORT.md, stage 1) into /work/out/<KAR_TITLE_ID>, inside the kar-ps5
+# container. Every step is skipped when its result is already there and up to date, so a second run takes minutes.
+#
+#   deps      the third-party sources the runtime uses, at the versions the Windows build pins (runtime/cmake/gfx_deps.cmake)
+#   runtime   libnxrt_ps5.a (third_party/fefw-recomp/runtime/ps5)
+#   lift      the operator's lifted C++ (<install>/build/lift), compiled for the PS5: about 1,850 files, the long step
+#   link      the title's executable, with RADV through PS5_Vulkan's link recipe
+#   package   the title folder: eboot.bin, sce_sys, sce_module, launch.env, the ExeFS, the fonts
+#
+# Needs: /repo (this repository, read-only), /kar (the operator's release install folder, read-only: build/lift,
+# third_party/nxrecomp/recomp/include, exefs, fonts), the PS5 Vulkan stack built by `setup` in /work/stack.
+# The RomFS is not copied: it is large, and goes to the console once by itself (tools/ps5/README.md).
+set -euo pipefail
+source /opt/kar-ps5/scripts/config.sh
+
+REPO=${REPO:-/repo}
+KAR=${KAR:-/kar}
+TITLE_ID=${KAR_TITLE_ID:-PPSA97292}
+TITLE_NAME=${KAR_TITLE_NAME:-KAR Recomp}
+JOBS=${JOBS:-$(nproc)}; [[ -n $JOBS ]] || JOBS=$(nproc)
+BUILD=/work/build/kar
+DEPS=/work/deps
+APP="$OUT/$TITLE_ID"
+
+[[ -f $REPO/third_party/fefw-recomp/runtime/ps5/CMakeLists.txt ]] || { echo "the repository is not at $REPO" >&2; exit 2; }
+[[ -d $KAR/build/lift ]] || { echo "no $KAR/build/lift: set KAR_INSTALL to your release install folder" >&2; exit 2; }
+[[ -f $VULKAN_DIR/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a ]] || { echo "run setup first (RADV)" >&2; exit 2; }
+mkdir -p "$BUILD" "$DEPS"
+
+SDK=$(bash "$TEMPLATE_DIR/ps5/tools/setup-sdk.sh")
+export PS5_PAYLOAD_SDK=$SDK PS5_CLANG=${PS5_CLANG:-$(command -v clang)}
+CXX="$SDK/bin/prospero-clang++"
+RECOMP_INCLUDE="$KAR/third_party/nxrecomp/recomp/include"
+[[ -f $RECOMP_INCLUDE/nxrecomp/cxx.h ]] || RECOMP_INCLUDE="$REPO/third_party/fefw-recomp/recomp/include"
+COMPAT="$REPO/third_party/fefw-recomp/runtime/ps5/compat"
+
+# ---- deps -------------------------------------------------------------------------------------------------------------
+step "deps"
+fetch_tar() {   # url sha256 folder
+    [[ -d $DEPS/$3 ]] && return
+    curl -fsSL -o "$DEPS/$3.tar.gz" "$1"
+    echo "$2  $DEPS/$3.tar.gz" | sha256sum --check --quiet
+    tar -xzf "$DEPS/$3.tar.gz" -C "$DEPS" && rm "$DEPS/$3.tar.gz"
+}
+fetch_git() {   # url tag folder
+    [[ -d $DEPS/$3 ]] || git clone -q --depth 1 -b "$2" "$1" "$DEPS/$3"
+}
+fetch_tar https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/SDL3-3.4.18.tar.gz \
+    9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3 SDL3-3.4.18
+fetch_tar https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz \
+    eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3 zstd-1.5.7
+fetch_git https://github.com/KhronosGroup/Vulkan-Headers vulkan-sdk-1.4.363.0 vulkan_headers
+fetch_git https://github.com/zeux/volk vulkan-sdk-1.4.363.0 volk
+fetch_git https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.4.0 vma
+fetch_git https://github.com/ocornut/imgui v1.92.9b imgui
+echo "  ok"
+
+# ---- runtime ----------------------------------------------------------------------------------------------------------
+step "runtime (libnxrt_ps5.a, against $RECOMP_INCLUDE)"
+if [[ ! -f $BUILD/runtime/build.ninja ]]; then
+    cmake -S "$REPO/third_party/fefw-recomp/runtime/ps5" -B "$BUILD/runtime" -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE="$SDK/toolchain/prospero.cmake" -DCMAKE_BUILD_TYPE=Release \
+        -DNXRT_PS5_DEPS="$DEPS" -DNXRT_RECOMP_INCLUDE="$RECOMP_INCLUDE" -DCMAKE_VERBOSE_MAKEFILE=OFF > "$BUILD/runtime.configure.log"
+fi
+ninja -C "$BUILD/runtime" -j "$JOBS" | grep -v "^\[" || true
+[[ -f $BUILD/runtime/libnxrt_ps5.a ]] || { echo "the runtime did not build" >&2; exit 1; }
+
+# ---- lift -------------------------------------------------------------------------------------------------------------
+# The release's compile flags for the lift (tools/setup/xc2_setup.py, ZIG_FLAGS), for the console's CPU.
+step "lift (the game code from $KAR/build/lift, $JOBS at a time)"
+python3 -I "$REPO/tools/ps5/scripts/lift_ninja.py" --lift "$KAR/build/lift" --out "$BUILD/lift" --cxx "$CXX" \
+    --include "$RECOMP_INCLUDE" --prelude "$COMPAT/ps5_prelude.h"
+ninja -C "$BUILD/lift" -j "$JOBS" | grep -v "^\[" || true
+[[ -f $BUILD/lift/objects.rsp ]] && ninja -C "$BUILD/lift" -n | grep -q "no work to do" || { echo "the lift did not compile" >&2; exit 1; }
+
+# ---- link -------------------------------------------------------------------------------------------------------------
+step "link"
+bash "$REPO/tools/ps5/scripts/link-kar.sh" "$BUILD" "$VULKAN_DIR" "$SDK" "$REPO" "$TITLE_ID" "$TITLE_NAME"
+
+# ---- package ----------------------------------------------------------------------------------------------------------
+step "package $APP"
+mkdir -p "$APP/sce_sys" "$APP/sce_module" "$APP/work/logs" "$APP/save"
+cp "$BUILD/link/eboot.bin" "$APP/eboot.bin"
+cp "$BUILD/link/param.json" "$APP/sce_sys/param.json"
+cp "$BUILD/link/icon0.png" "$APP/sce_sys/icon0.png"
+cp "$VULKAN_DIR/runtime/libc.prx" "$APP/sce_module/libc.prx"
+cp "$REPO/tools/ps5/title/launch.env" "$APP/launch.env"
+# What the lift was made from: the ExeFS (and the patched copy the lift read, which the runtime then prefers), the fonts.
+rsync -a --delete "$KAR/exefs/" "$APP/exefs/"
+if [[ -d $KAR/build/exefs-patched ]]; then
+    mkdir -p "$APP/build"
+    rsync -a --delete "$KAR/build/exefs-patched/" "$APP/build/exefs-patched/"
+fi
+[[ -d $KAR/fonts ]] && rsync -a --delete "$KAR/fonts/" "$APP/fonts/"
+if [[ -n $LOG_HOST ]]; then
+    printf '%s:%s\n' "$LOG_HOST" "$LOG_PORT" > "$APP/log-host.txt"
+fi
+echo "  $(du -sh "$APP" | cut -f1) in $APP (without romfs/)"
+echo
+echo "Done. Copy $TITLE_ID to /data/homebrew/$TITLE_ID with ps5upload, and the RomFS to /data/homebrew/$TITLE_ID/romfs once."

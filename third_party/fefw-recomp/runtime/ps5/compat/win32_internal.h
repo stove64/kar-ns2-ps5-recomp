@@ -24,6 +24,9 @@ T* as(HANDLE handle) {
     return dynamic_cast<T*>(static_cast<Object*>(handle));
 }
 
+// Ends the title the console's way: the shell is asked to close it, and the caller waits for that (never returns).
+[[noreturn]] void shell_exit(int code);
+
 // errno to a Win32 error code, set as the thread's last error.
 void set_error_from_errno(int error);
 

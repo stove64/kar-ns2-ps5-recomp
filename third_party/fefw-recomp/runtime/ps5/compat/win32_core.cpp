@@ -167,6 +167,9 @@ DWORD wait_one(Waitable* w, DWORD milliseconds) {
 void* thread_trampoline(void* argument) {
     auto* t = static_cast<Thread*>(argument);
     tl_self = t;
+    // A thread starts with the title's MXCSR, flush-to-zero and denormals-are-zero (0x9fe0); the lifted code was written
+    // for IEEE arithmetic, which Windows threads have: round to nearest, all exceptions masked.
+    _mm_setcsr(0x1F80);
     pthread_mutex_lock(&t->mutex);
     while (!t->started) pthread_cond_wait(&t->cond, &t->mutex);
     pthread_mutex_unlock(&t->mutex);
@@ -777,12 +780,23 @@ void ExitThread(DWORD code) {
 }
 
 // ---- process --------------------------------------------------------------------------------------
-void ExitProcess(UINT code) { std::exit(int(code)); }
+// A title never exits by itself (exit() or _exit() is reported as a crash): it asks the shell to close it and
+// waits (PS5_VulkanTemplate's platform contract).
+extern "C" int sceSystemServiceLoadExec(const char* path, const char* const* argv);
+extern "C" int sceKernelUsleep(uint32_t microseconds);
+
+void win32::shell_exit(int code) {
+    std::fprintf(stderr, "[nxrt] exit %d: asking the shell to close the title\n", code);
+    std::fflush(nullptr);
+    sceSystemServiceLoadExec("exit", nullptr);
+    for (;;) sceKernelUsleep(100000);
+}
+
+void ExitProcess(UINT code) { win32::shell_exit(int(code)); }
 
 BOOL TerminateProcess(HANDLE process, UINT code) {
     if (process != kCurrentProcess) return FALSE;
-    std::fflush(nullptr);
-    _exit(int(code));
+    win32::shell_exit(int(code));
 }
 
 BOOL SetPriorityClass(HANDLE, DWORD) { return TRUE; }
