@@ -33,12 +33,39 @@ the repository (AGENTS.md, rule 1).
 
 ## Plan
 
-1. **Memory and threads.** `mem/`, `kernel/` (the svc memory calls), `os/`, `core/`, `timestep/` get a PS5
-   implementation beside the Windows one: reservations with `sceKernelReserveVirtualRange`, the heap and its alias
-   views from direct memory, write watch from page protection at 16 KiB granularity, pthreads for threads, the
-   console's clocks. Goal: the runtime starts on the console and runs the game's code to its first NVN call.
-2. **Graphics, input, audio.** NVN-HLE on RADV, the display plane instead of a window, the PS5 pad, audio output.
-   Goal: the title screen.
-3. **Speed and stability.**
+1. **Memory and threads.** The runtime's Win32 calls get a PS5 implementation
+   (`third_party/fefw-recomp/runtime/ps5/`, see its README): reservations with `sceKernelReserveVirtualRange`, the
+   heap and its alias views from direct memory, write watch from page protection, pthreads, fibers, structured
+   exceptions on signals, the console's clocks. **Done (2026-12-13):** 87 of the 94 non-graphics runtime sources
+   compile for the PS5; the memory and fiber code pass host tests (`runtime/ps5/tests/run.sh`). The 7 left are the
+   Windows audio (WASAPI, XAudio2), movie (Media Foundation) and album (WIC) backends, replaced in stage 2.
+2. **The PS5 build of the game.** Next. In Docker on the operator's PC (`tools/ps5/`), reading the operator's own
+   release install read-only (its `build/lift` holds the lifted C++, 1.6 GB, about 1,850 translation units, and its
+   `third_party/nxrecomp/recomp/include` the headers they were lifted against):
+   - compile the lift with the PS5 toolchain and the release flags (`tools/setup/xc2_setup.py`, `ZIG_FLAGS`, plus
+     `-mcx16 -march=znver2`);
+   - the runtime (`nxrt`, the graphics shell `nxrt_gfx`) as PS5 static libraries, with `runtime/ps5/compat` on the
+     include path and `ps5_prelude.h` forced in;
+   - link the lift, `xc2/src/xc2_stub.cpp` (`-DKAR_MODULES`), `xc2/src/xc2_boot.cpp` and the runtime into a title
+     made from PS5_VulkanTemplate, linked with RADV through PS5_Vulkan's link recipe.
+   Goal of stage 1: the game runs on the console with `--gfx headless` (the runtime's own NVN back end rendering
+   off-screen), logging to the PC, until its first graphics problem. That proves the lifted code, the memory layout,
+   threads, fibers and the services on the console.
+3. **Graphics, input, audio.** NVN-HLE (n2den's, the renderer Kirby uses; its source is attached to each release
+   as `n2den-nvnhle-src-*.zip`) built for the PS5 against RADV; a PS5 `platform` layer (the display plane instead of
+   an SDL window, the PS5 pad); audio output on `sceAudioOut`; movies on dav1d. Goal: the title screen.
+4. **Speed and stability.**
 
 Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (GPL-3.0).
+
+## Working notes
+
+- The PS5 payload SDK (Mihawk's fork, the pin in PS5_VulkanTemplate's `ps5/tools/setup-sdk.sh`) is enough to
+  compile-check the runtime without the rest of the stack: `prospero-clang++ -std=c++20 -fsyntax-only -mcx16
+  -I runtime/ps5/compat -include runtime/ps5/compat/ps5_prelude.h -I runtime/include -I runtime/src -I recomp/include
+  -DNXRT_PS5=1 <file>`.
+- `GetModuleHandle(nullptr)` returns the ELF image start (`__ehdr_start`): `core/dispatch.cpp` keeps host function
+  addresses as 32-bit offsets from it, so the executable must stay under 4 GiB from its start.
+- The console's pages are 16 KiB: a protection change covers the whole 16 KiB page that holds it. The write tracker
+  (`mem/write_watch.cpp`) protects 4 KiB pages; on the console four of them share one fault, which it must expect
+  before NVN memory pools are tracked (stage 2).
