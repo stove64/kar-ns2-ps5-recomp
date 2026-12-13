@@ -64,6 +64,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   compile-check the runtime without the rest of the stack: `prospero-clang++ -std=c++20 -fsyntax-only -mcx16
   -I runtime/ps5/compat -include runtime/ps5/compat/ps5_prelude.h -I runtime/include -I runtime/src -I recomp/include
   -DNXRT_PS5=1 <file>`.
+- A 16 KiB console page that holds 4 KiB pages of different protection gets the most permissive of them
+  (`compat/win32_memory.cpp` `apply`): Kirby's `sdk` module has its data start at +0xda9000, inside the page its
+  read-only data ends in, and the strictest access faulted the guest's dynamic linker on its first write.
 - The console's libc `getcwd` and `realpath` fault in a title (their kernel half is in `libkernel_sys`, which a title
   does not load). `compat/ps5_cwd.cpp` defines both over a working folder it keeps itself (`/app0`, changed only by
   `SetCurrentDirectoryA`); libc++ is static, so `std::filesystem` uses them too.

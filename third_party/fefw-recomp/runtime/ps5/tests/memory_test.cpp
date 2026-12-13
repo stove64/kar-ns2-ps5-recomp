@@ -46,6 +46,12 @@ int main() {
   CHECK(!faults_on_read((char*)v + 0x5000));
   CHECK(VirtualProtect((char*)v + 0x5000, 0x1000, PAGE_READWRITE, &old) && old == PAGE_READONLY);
   CHECK(!faults_on_write((char*)v + 0x5000));
+  // 4b. a 16 KiB console page holding read-only and writable 4 KiB pages (a module's data starting 4 KiB-aligned) takes
+  //     the most permissive access: writes to the writable part must not fault. The bookkeeping keeps each page's own.
+  CHECK(VirtualAlloc((char*)v + 0x40000, 0x4000, MEM_COMMIT, PAGE_READWRITE));
+  CHECK(VirtualProtect((char*)v + 0x40000, 0x1000, PAGE_READONLY, &old) && old == PAGE_READWRITE);
+  CHECK(!faults_on_write((char*)v + 0x41000));
+  CHECK(VirtualQuery((char*)v + 0x40000, &mi, sizeof mi) && mi.Protect == PAGE_READONLY && mi.RegionSize == 0x1000);
   // 5. a big commit in one go (64 MiB), then query it as one run.
   CHECK(VirtualAlloc((char*)v + (128u << 20), 64u << 20, MEM_COMMIT, PAGE_READWRITE));
   CHECK(VirtualQuery((char*)v + (128u << 20), &mi, sizeof mi) && mi.State == MEM_COMMIT && mi.RegionSize == (64u << 20));

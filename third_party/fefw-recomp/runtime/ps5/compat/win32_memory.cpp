@@ -182,12 +182,16 @@ Chunk& chunk_of(const Region& r, uint64_t chunk) {
 void apply(const Region& r, uint64_t start, uint64_t end) {
     for (uint64_t host = align_down(start, kHostPage); host < end; host += kHostPage) {
         if (!chunk_backed(r, align_down(host, kChunk))) continue;
-        Access a = kReadWrite;
+        // The most permissive access of the committed 4 KiB pages in it: a module's read-only data and its writable data
+        // share a 16 KiB page when the boundary is only 4 KiB aligned (Kirby's sdk at +0xda9000), and the strictest access
+        // there faulted the guest's dynamic linker on its first write (2026-12-13). A wider page only loses a fault
+        // that the guest would not have taken on Horizon's own boundaries anyway.
+        Access a = kNone;
         bool any = false;
         for (uint64_t p = host; p < host + kHostPage; p += kPage) {
             if (!page_committed(r, p)) continue;
             any = true;
-            a = std::min(a, page_access(r, p));
+            a = std::max(a, page_access(r, p));
         }
         sceKernelMprotect(reinterpret_cast<void*>(host), kHostPage, console_protection(any ? a : kNone));
     }
