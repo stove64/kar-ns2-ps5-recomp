@@ -14,6 +14,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 
@@ -149,7 +150,15 @@ bool gamepad_poll(uint32_t id, GamepadRaw* out) {
     // RIGHT_STICK 8, LEFT_SHOULDER 9, RIGHT_SHOULDER 10, DPAD_UP 11, DOWN 12, LEFT 13, RIGHT 14.
     uint32_t sdl = 0;
     const auto map = [&](uint32_t ps, int bit) { if (b & ps) sdl |= 1u << bit; };
-    map(kCross, 0); map(kCircle, 1); map(kSquare, 2); map(kTriangle, 3); map(kTouchPad, 4); map(kOptions, 6);
+    // Cross confirms and Circle goes back, as on the console: SDL's EAST is the Switch's A (its right button), SOUTH its B.
+    // NXRT_PS5_PAD_LAYOUT=position keeps the buttons where they sit (Cross = B). Square and Triangle stay Y and X either way.
+    static const bool by_position = [] {
+        const char* v = std::getenv("NXRT_PS5_PAD_LAYOUT");
+        return v && std::strcmp(v, "position") == 0;
+    }();
+    if (by_position) { map(kCross, 0); map(kCircle, 1); }
+    else { map(kCross, 1); map(kCircle, 0); }
+    map(kSquare, 2); map(kTriangle, 3); map(kTouchPad, 4); map(kOptions, 6);
     map(kL3, 7); map(kR3, 8); map(kL1, 9); map(kR1, 10); map(kUp, 11); map(kDown, 12); map(kLeft, 13); map(kRight, 14);
     *out = GamepadRaw{};
     out->buttons = sdl;
