@@ -124,7 +124,8 @@ void* watch_thread(void*) {
 
 void nxrt_ps5_watch_start() {
     const char* v = std::getenv("NXRT_PS5_WATCH");
-    g_addr = v && *v ? std::strtoull(v, nullptr, 16) : 0x4000001500ull;
+    // Off unless asked: the overwrites came from RADV's device memory sharing the window's addresses (PS5-PORT.md).
+    g_addr = v && *v ? std::strtoull(v, nullptr, 16) : 0;
     if (!g_addr) return;
     g_addr &= ~uint64_t{7};
     g_page = g_addr & ~(kHostPage - 1);

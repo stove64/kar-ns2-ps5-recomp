@@ -88,9 +88,19 @@ bool host_range_free(uint64_t base, uint64_t size, MEMORY_BASIC_INFORMATION* blo
 uint64_t select_alias_base() {
     MEMORY_BASIC_INFORMATION blocker{};
     if (host_range_free(kAliasBase, kAliasSize, &blocker)) return kAliasBase;
+#if defined(NXRT_PS5)
+    // kar-ns2-ps5-recomp: on the console 0x2000000000 + 16 GiB is the platform's malloc heap and RADV places VkDeviceMemory
+    // first-fit from 0x4000000000 (a 256 GiB region): right after the heap, where the window overlaps RADV's region only in
+    // its top 16 GiB, which the game's address-region manager does not reach (its second 60 GiB range is reserved, never
+    // mapped). init() holds only the part below RADV's region.
+    static constexpr uint64_t kPreferred[] = {
+        0x2400000000ull, 0x4000000000ull, 0x3000000000ull, 0x1000000000ull, 0x5000000000ull,
+    };
+#else
     static constexpr uint64_t kPreferred[] = {
         0x4000000000ull, 0x3000000000ull, 0x1000000000ull, 0x5000000000ull,
     };
+#endif
     for (uint64_t cand : kPreferred) {
         if (cand + kAliasSize <= kMainBase && host_range_free(cand, kAliasSize)) {
             NXLOG_W(kTag, "alias region %llx (+%llx) blocked on host at %p (+%llx, state 0x%lx, type 0x%lx); using %llx instead",
@@ -369,10 +379,17 @@ bool init(const Config& cfg) {
         // (2026-12-14). The compat layer holds it for good instead: reserved against the kernel, free to every check here.
         static bool held = false;
         if (!held) {
-            held = nxrt_ps5_hold_free_range(chosen, kAliasSize);
+            // Never RADV's device-memory region (from 0x4000000000): a hold there made its first-fit placement land on
+            // reserved space, and RADV wrote to a buffer that was not mapped (run 1797295451, radv_ps5_buffer_create).
+            constexpr uint64_t kRadvRegion = 0x4000000000ull;
+            const uint64_t hold_size = chosen < kRadvRegion && chosen + kAliasSize > kRadvRegion ? kRadvRegion - chosen
+                                       : chosen >= kRadvRegion                                   ? 0
+                                                                                                 : kAliasSize;
+            held = hold_size && nxrt_ps5_hold_free_range(chosen, hold_size);
             nxrt_ps5_watch_start();   // kar-ns2-ps5-recomp diagnostic: what overwrites the address-region list (PS5-PORT.md)
-            if (held) NXLOG_I(kTag, "init: alias window %llx (+%llx) held against the console's allocations",
-                              static_cast<unsigned long long>(chosen), static_cast<unsigned long long>(kAliasSize));
+            if (held) NXLOG_I(kTag, "init: alias window %llx (+%llx), %llx of it held against the console's allocations",
+                              static_cast<unsigned long long>(chosen), static_cast<unsigned long long>(kAliasSize),
+                              static_cast<unsigned long long>(hold_size));
             else NXLOG_W(kTag, "init: alias window %llx (+%llx) could not be held", static_cast<unsigned long long>(chosen),
                          static_cast<unsigned long long>(kAliasSize));
         }

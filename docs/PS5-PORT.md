@@ -160,3 +160,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   with the console out of direct memory (largest free run 0.09 GB) and n2den rejecting shaders with std::bad_alloc.
   n2den's device heap reported 6.5 GB used of a 6.6 GB budget (RADV's count, which includes imported guest pools) with
   2.9 GB of its own blocks; malloc (the platform heap, direct memory) is part of "the rest" too.
+- Run 1797295451 (a race): died at 284 s inside RADV, `radv_ps5_buffer_create` (radv_ps5_bo.c:91) for a query pool,
+  writing to 0x43b5bb0000, which was not mapped: RADV's first-fit placement in its region had run into the guest's
+  window there. Malloc heap 2.6 GB, guest physical pages 4.6 GB, RADV's own memory ~3.3 GB (n2den's storage cache
+  1.2 GB of it), less than 0.1 GB free. The window now starts at **0x2400000000** on the console (right after the
+  platform heap; PS5-PORT's probe table had measured it free), and only its part below 0x4000000000 is held, so RADV's
+  region is never reserved by the runtime. The write watch is off by default.

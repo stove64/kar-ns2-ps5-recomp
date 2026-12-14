@@ -30,7 +30,7 @@ This directory is a **modified fork** of `Goldoire/fefw-recomp` (the original Gi
 | `runtime/src/services/pl.cpp` | 2026-12-13 | PS5 build only (`NXRT_PS5`): the folder beside the executable is the title folder `/app0` (its `fonts/`) |
 | `runtime/src/kernel/svc_info.cpp` | 2026-12-13 | `svcGetInfo` is logged the first 8 times per info type, then every 4096th (a per-frame memory poll filled the log) |
 | `runtime/src/mem/memory.cpp` | 2026-12-14 | PS5 build only (`NXRT_PS5`): the alias window is held for good through the compat layer (`nxrt_ps5_hold_free_range`) instead of a guard released at the first MapPhysicalMemory |
-| `runtime/src/mem/memory.cpp` | 2026-12-14 | PS5 build only: starts the diagnostic write watch (`nxrt_ps5_watch_start`, `ps5/compat/ps5_watch.cpp`, `NXRT_PS5_WATCH`) after holding the alias window |
+| `runtime/src/mem/memory.cpp` | 2026-12-14 | PS5 build only: the alias window prefers 0x2400000000 and is held only below RADV's region (0x4000000000); starts the diagnostic write watch (`nxrt_ps5_watch_start`, `ps5/compat/ps5_watch.cpp`, `NXRT_PS5_WATCH`) after holding the alias window |
 | `runtime/src/gfx/nvn/nvn_n2den.cpp` | 2026-12-13/14 | PS5 build only (`NXRT_PS5`): the splash window logs instead, no Streamline lookup, and n2den's presented frames are logged every 10 s |
 | `runtime/src/diag/crash.cpp` | 2026-12-14 | PS5 build only (`NXRT_PS5`): the report adds the trap number, error code and host registers the PS5 signal handler passes (a protection fault reports the instruction address as the faulting one) |
 | `runtime/src/diag/memguard.cpp` | 2026-12-14 | PS5 build only (`NXRT_PS5`): every 10 s a line with the console's direct memory (the runtime's share, the largest free run, the rest) and free flexible memory |
