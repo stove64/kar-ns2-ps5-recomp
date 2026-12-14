@@ -98,3 +98,43 @@ if(NXRT_PS5_N2DEN_INCLUDE)
     target_compile_definitions(nxrt_ps5 PRIVATE NXRT_HAVE_N2DEN)
     message(STATUS "nxrt_ps5: n2den NVN-HLE from ${NXRT_PS5_N2DEN_INCLUDE}")
 endif()
+
+# The movie decoders (runtime/cmake/media_deps.cmake takes them from vcpkg on PC): libvpx for VP9/VP8, built by
+# build-kar.sh with its own configure script and linked by link-kar.sh, and libvorbis with libogg for the films' sound,
+# compiled here from their sources in DEPS (libogg, libvorbis). Off: the films are left out, as before 2026-12-14.
+option(NXRT_PS5_MOVIE_CODECS "VP9/VP8 (libvpx) and Vorbis (libvorbis, libogg) for the movie player" OFF)
+if(NXRT_PS5_MOVIE_CODECS)
+    foreach(dep libvpx/vpx/vpx_decoder.h libogg/include/ogg/ogg.h libvorbis/include/vorbis/codec.h)
+        if(NOT EXISTS "${DEPS}/${dep}")
+            message(FATAL_ERROR "NXRT_PS5_MOVIE_CODECS: ${DEPS}/${dep} is missing (build-kar.sh's deps step fetches it)")
+        endif()
+    endforeach()
+    # libogg's configure-time header: the console has the C99 integer types.
+    file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/ogg-config/ogg/config_types.h" [[
+#ifndef __CONFIG_TYPES_H__
+#define __CONFIG_TYPES_H__
+#include <inttypes.h>
+#include <stdint.h>
+#include <sys/types.h>
+typedef int16_t ogg_int16_t;
+typedef uint16_t ogg_uint16_t;
+typedef int32_t ogg_int32_t;
+typedef uint32_t ogg_uint32_t;
+typedef int64_t ogg_int64_t;
+typedef uint64_t ogg_uint64_t;
+#endif
+]])
+    set(VORBIS_FILES mdct.c smallft.c block.c envelope.c window.c lsp.c lpc.c analysis.c synthesis.c psy.c info.c floor1.c
+        floor0.c res0.c mapping0.c registry.c codebook.c sharedbook.c lookup.c bitrate.c vorbisfile.c)
+    list(TRANSFORM VORBIS_FILES PREPEND "${DEPS}/libvorbis/lib/")
+    add_library(nxrt_ps5_vorbis STATIC ${VORBIS_FILES} "${DEPS}/libogg/src/bitwise.c" "${DEPS}/libogg/src/framing.c")
+    target_include_directories(nxrt_ps5_vorbis PUBLIC "${CMAKE_CURRENT_BINARY_DIR}/ogg-config" "${DEPS}/libogg/include"
+                               "${DEPS}/libvorbis/include" PRIVATE "${DEPS}/libvorbis/lib")
+    target_compile_options(nxrt_ps5_vorbis PRIVATE -w)
+    target_include_directories(nxrt_ps5 SYSTEM PRIVATE "${DEPS}/libvpx" "${CMAKE_CURRENT_BINARY_DIR}/ogg-config"
+                               "${DEPS}/libogg/include" "${DEPS}/libvorbis/include")
+    target_compile_definitions(nxrt_ps5 PRIVATE NXRT_HAVE_LIBVPX=1 NXRT_HAVE_VORBIS=1)
+    message(STATUS "nxrt_ps5: movie codecs (libvpx headers from ${DEPS}/libvpx, libvorbis and libogg compiled here)")
+else()
+    target_compile_definitions(nxrt_ps5 PRIVATE NXRT_HAVE_LIBVPX=0 NXRT_HAVE_VORBIS=0)
+endif()

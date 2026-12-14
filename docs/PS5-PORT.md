@@ -78,6 +78,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   compile-check the runtime without the rest of the stack: `prospero-clang++ -std=c++20 -fsyntax-only -mcx16
   -I runtime/ps5/compat -include runtime/ps5/compat/ps5_prelude.h -I runtime/include -I runtime/src -I recomp/include
   -DNXRT_PS5=1 <file>`.
+- The movie decoders the PC build takes from vcpkg are built for the console: libvpx 1.16.0 (Kirby's films are VP9;
+  build-kar.sh runs its configure with the x86-64 assembly when the image has nasm), libvorbis 1.3.7 and libogg 1.3.6
+  (compiled by runtime/ps5/CMakeLists.txt, `NXRT_PS5_MOVIE_CODECS`). On n2den's path the watchdog's frame count stays at
+  0 by design; `nvn.n2den: frames:` lines give n2den's own count every 10 s.
 - The guest's alias window (0x4000000000, 128 GiB) is held against the console's own allocations
   (`compat/win32_memory.cpp` holds): Windows never hands out memory that high, the console's kernel does, and the
   platform's heap put a 64 MiB block in it during n2den's first run (MapPhysicalMemory refused, the game stopped). A

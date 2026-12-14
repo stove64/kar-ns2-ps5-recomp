@@ -65,8 +65,8 @@ fi
     --version-script "$native/app-symbols.map" --exclude-libs=ALL --no-dependent-libraries --gc-sections \
     -e _start -o "$work/llvm-pie.elf" \
     "$work/obj/app_crt.o" "$work/obj/kar_main.o" "$work/obj/xc2_stub.o" @"$build/lift/objects.rsp" \
-    "$build/runtime/libnxrt_ps5.a" \
-    --start-group "${n2den_libs[@]}" --end-group "$sdk/target/lib/libc++experimental.a" \
+    "$build/runtime/libnxrt_ps5.a" "$build/runtime/libnxrt_ps5_vorbis.a" \
+    --start-group "${n2den_libs[@]}" --end-group "$sdk/target/lib/libc++experimental.a" "$build/libvpx/libvpx.a" \
     "$work/stubs/libSceAgc.so" "$work/stubs/libSceAgcDriver.so" \
     "${radv_link_inputs[@]}" \
     --as-needed "$sdk"/target/lib/*.so

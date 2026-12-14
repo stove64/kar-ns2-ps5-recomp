@@ -8,7 +8,7 @@ FROM archlinux:base-devel
 RUN pacman -Syu --noconfirm --needed \
         git curl wget unzip zip tar zstd xz rsync which file openssh \
         clang llvm lld libclc spirv-llvm-translator spirv-tools spirv-headers \
-        glslang cmake ninja meson bison flex pkgconf expat zlib \
+        glslang cmake ninja meson bison flex pkgconf expat zlib nasm \
         python python-pip python-mako python-markupsafe python-yaml python-packaging \
         python-ply python-numpy python-pillow \
     && pacman -Scc --noconfirm

@@ -55,7 +55,29 @@ fetch_git https://github.com/KhronosGroup/Vulkan-Headers vulkan-sdk-1.4.363.0 vu
 fetch_git https://github.com/zeux/volk vulkan-sdk-1.4.363.0 volk
 fetch_git https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.4.0 vma
 fetch_git https://github.com/ocornut/imgui v1.92.9b imgui
+# The movie decoders the PC build takes from vcpkg (runtime/cmake/media_deps.cmake): libvpx for VP9/VP8 (Kirby's films are
+# VP9), libogg and libvorbis for their sound.
+fetch_git https://github.com/webmproject/libvpx v1.16.0 libvpx
+fetch_git https://github.com/xiph/ogg v1.3.6 libogg
+fetch_git https://github.com/xiph/vorbis v1.3.7 libvorbis
 echo "  ok"
+
+# ---- libvpx -----------------------------------------------------------------------------------------------------------
+# Its own configure script, not CMake: the x86-64 target with its SSE/AVX2 assembly when nasm is there (the image has it
+# since 2026-12-14; an older image builds the plain C decoder, correct but slower). Built once into $BUILD/libvpx.
+step "libvpx (VP9/VP8 movie decoder)"
+if [[ ! -f $BUILD/libvpx/libvpx.a ]]; then
+    rm -rf "$BUILD/libvpx" && mkdir -p "$BUILD/libvpx"
+    if command -v nasm > /dev/null; then vpx_target=(--target=x86_64-linux-gcc --as=nasm --disable-avx512)
+    else vpx_target=(--target=generic-gnu); echo "  no nasm in the image (docker compose build adds it): plain C decoder"; fi
+    (cd "$BUILD/libvpx" && CC="$SDK/bin/prospero-clang" CXX="$SDK/bin/prospero-clang++" AR="$SDK/bin/llvm-ar" \
+        LD="$SDK/bin/prospero-clang" STRIP=true "$DEPS/libvpx/configure" "${vpx_target[@]}" \
+        --disable-examples --disable-tools --disable-docs --disable-unit-tests --disable-vp8-encoder --disable-vp9-encoder \
+        --enable-vp8-decoder --enable-vp9-decoder --disable-webm-io --disable-libyuv --enable-static --disable-shared \
+        --enable-pic --enable-multithread --extra-cflags=-mcx16 > configure.log 2>&1 &&
+        make -j "$JOBS" libvpx.a > make.log 2>&1) || { echo "libvpx did not build: $BUILD/libvpx/*.log" >&2; exit 1; }
+fi
+echo "  $BUILD/libvpx/libvpx.a"
 
 # ---- n2den ------------------------------------------------------------------------------------------------------------
 # n2den's NVN-HLE, the renderer Kirby uses on PC (tools/ps5/n2den): its source from the kar-ns2-recomp release, patched for
@@ -77,6 +99,7 @@ step "runtime (libnxrt_ps5.a, against $RECOMP_INCLUDE)"
 cmake -S "$REPO/third_party/fefw-recomp/runtime/ps5" -B "$BUILD/runtime" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$SDK/toolchain/prospero.cmake" -DCMAKE_BUILD_TYPE=Release \
     -DNXRT_PS5_DEPS="$DEPS" -DNXRT_RECOMP_INCLUDE="$RECOMP_INCLUDE" -DNXRT_PS5_N2DEN_INCLUDE="$N2DEN_SRC/src" \
+    -DNXRT_PS5_MOVIE_CODECS=ON \
     -DCMAKE_VERBOSE_MAKEFILE=OFF > "$BUILD/runtime.configure.log"
 ninja -C "$BUILD/runtime" -j "$JOBS" | grep -v "^\[" || true
 [[ -f $BUILD/runtime/libnxrt_ps5.a ]] || { echo "the runtime did not build" >&2; exit 1; }

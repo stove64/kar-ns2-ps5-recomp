@@ -226,7 +226,25 @@ std::atomic<uint64_t> g_presented{0};
 
 // The play overlay over n2den's frames (n2den's replay thread).
 void OverlayRecord(void* user, const N2denNvnhle::OverlayDevice& d, const N2denNvnhle::OverlayFrame& f) {
-    g_presented.fetch_add(1, std::memory_order_relaxed);
+    const uint64_t presented = g_presented.fetch_add(1, std::memory_order_relaxed) + 1;
+#ifdef NXRT_PS5
+    // The console has no window title or splash to show the rate on: the log says it every 10 s (and at the first frame).
+    {
+        static auto last = std::chrono::steady_clock::now();
+        static uint64_t last_count = 0;
+        const auto now = std::chrono::steady_clock::now();
+        const double seconds = std::chrono::duration<double>(now - last).count();
+        if (presented == 1 || seconds >= 10.0) {
+            NXLOG_I(kTag, "frames: %llu presented (%.1f fps over the last %.1f s), %ux%u",
+                    static_cast<unsigned long long>(presented), seconds > 0 ? (presented - last_count) / seconds : 0.0,
+                    seconds, f.width, f.height);
+            last = now;
+            last_count = presented;
+        }
+    }
+#else
+    (void)presented;
+#endif
     gfx::Overlay::ForeignDevice fd;
     fd.instance = static_cast<VkInstance>(d.instance);
     fd.physical = static_cast<VkPhysicalDevice>(d.physical);
