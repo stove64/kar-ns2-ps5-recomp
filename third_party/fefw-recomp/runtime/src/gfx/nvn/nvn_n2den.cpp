@@ -37,6 +37,7 @@
 #include "nxrt/memory.h"
 #include "nxrt/nvn.h"
 #include "nxrt/overlay.h"
+#include "nxrt/svc.h"
 #include "nxrt/tt.h"
 
 namespace nxrt::nvn::n2den {
@@ -225,9 +226,61 @@ void ApplyConfiguredSettings() {
 std::atomic<uint64_t> g_presented{0};
 
 // The play overlay over n2den's frames (n2den's replay thread).
+#ifdef NXRT_PS5
+// kar-ns2-ps5-recomp: UnmapPhysicalMemory waits for the GPU first (svc_set_gpu_idle_hook). The console's GPU reaches imported guest
+// memory through the CPU's addresses, so a draw still in flight would land in whatever the guest maps there next: Kirby's allocator
+// found opaque-black pixels in its free list after the menu went back to the title screen (2026-12-14). Windows pins imported
+// pages instead. NXRT_PS5_UNMAP_GPU_IDLE=0 turns the wait off.
+struct GpuIdle {
+    VkQueue queue = VK_NULL_HANDLE;
+    void (*lock_queue)(bool) = nullptr;
+    PFN_vkQueueWaitIdle wait = nullptr;
+};
+std::atomic<GpuIdle*> g_gpu_idle{nullptr};
+std::atomic<uint64_t> g_idle_waits{0}, g_idle_us{0};
+
+void WaitGpuIdleBeforeUnmap() {
+    static const bool on = [] {
+        const char* v = std::getenv("NXRT_PS5_UNMAP_GPU_IDLE");
+        const bool enabled = !(v && v[0] == '0');
+        NXLOG_I(kTag, "UnmapPhysicalMemory waits for the GPU first: %s (NXRT_PS5_UNMAP_GPU_IDLE)", enabled ? "on" : "off");
+        return enabled;
+    }();
+    GpuIdle* g = g_gpu_idle.load(std::memory_order_acquire);
+    if (!on || !g) return;
+    const auto t0 = std::chrono::steady_clock::now();
+    if (g->lock_queue) g->lock_queue(true);
+    const VkResult r = g->wait(g->queue);
+    if (g->lock_queue) g->lock_queue(false);
+    const uint64_t us = static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count());
+    const uint64_t n = g_idle_waits.fetch_add(1, std::memory_order_relaxed) + 1;
+    const uint64_t total = g_idle_us.fetch_add(us, std::memory_order_relaxed) + us;
+    if (n <= 20 || n % 256 == 0 || us > 20000 || r != VK_SUCCESS)
+        NXLOG_I(kTag, "GPU idle before unmap #%llu: %llu us (result %d; %llu ms in all)", static_cast<unsigned long long>(n),
+                static_cast<unsigned long long>(us), static_cast<int>(r), static_cast<unsigned long long>(total / 1000));
+}
+
+void CaptureGpuIdle(const N2denNvnhle::OverlayDevice& d) {
+    if (g_gpu_idle.load(std::memory_order_acquire)) return;
+    const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(d.get_instance_proc_addr);
+    if (!gipa || !d.device || !d.queue) return;
+    const auto gdpa = reinterpret_cast<PFN_vkGetDeviceProcAddr>(gipa(static_cast<VkInstance>(d.instance), "vkGetDeviceProcAddr"));
+    const auto wait = gdpa ? reinterpret_cast<PFN_vkQueueWaitIdle>(gdpa(static_cast<VkDevice>(d.device), "vkQueueWaitIdle")) : nullptr;
+    if (!wait) {
+        NXLOG_W(kTag, "no vkQueueWaitIdle: UnmapPhysicalMemory cannot wait for the GPU");
+        return;
+    }
+    auto* g = new GpuIdle{static_cast<VkQueue>(d.queue), d.lock_queue, wait};   // lives as long as the process
+    g_gpu_idle.store(g, std::memory_order_release);
+    svc_set_gpu_idle_hook(&WaitGpuIdleBeforeUnmap);
+}
+#endif
+
 void OverlayRecord(void* user, const N2denNvnhle::OverlayDevice& d, const N2denNvnhle::OverlayFrame& f) {
     const uint64_t presented = g_presented.fetch_add(1, std::memory_order_relaxed) + 1;
 #ifdef NXRT_PS5
+    CaptureGpuIdle(d);
     // The console has no window title or splash to show the rate on: the log says it every 10 s (and at the first frame).
     {
         static auto last = std::chrono::steady_clock::now();
@@ -262,7 +315,13 @@ void OverlayRecord(void* user, const N2denNvnhle::OverlayDevice& d, const N2denN
     ff.extent = {f.width, f.height};
     static_cast<gfx::Overlay*>(user)->draw_foreign(fd, ff);
 }
-void OverlayRelease(void* user) { static_cast<gfx::Overlay*>(user)->release_foreign(); }
+void OverlayRelease(void* user) {
+#ifdef NXRT_PS5
+    svc_set_gpu_idle_hook(nullptr);   // the device is about to go: nothing left to wait for
+    g_gpu_idle.store(nullptr, std::memory_order_release);
+#endif
+    static_cast<gfx::Overlay*>(user)->release_foreign();
+}
 
 
 // ---- Pipeline loading splash ----------------------------------------------------------------------------------------------

@@ -4,6 +4,7 @@
 // transfer and physical memory views in the alias region. The address space and the Horizon vm map are in include/nxrt/memory.h.
 #include <windows.h>
 
+#include <atomic>
 #include <bit>
 
 #include <cstddef>
@@ -698,6 +699,15 @@ void unmap_transfer_memory(::Ctx* c) {
 // be free. nn::os's virtual address memory manager (VAMM) depends on it: it maps and unmaps sub-ranges of the regions it reserved.
 // Host side: one reservation per 64 KiB granule, its mapped pages in a 16-bit mask; pages are committed and decommitted individually
 // (fresh pages read as zero, like the kernel's cleared pages) and the granule is released when its last page goes.
+std::atomic<SvcGpuIdleHook> g_gpu_idle_hook{nullptr};   // svc_set_gpu_idle_hook (kar-ns2-ps5-recomp)
+#if defined(NXRT_PS5)
+// kar-ns2-ps5-recomp: the alias-window traffic in the log, so a corruption there can be placed against the unmaps before it.
+std::atomic<uint64_t> g_unmap_calls{0}, g_map_calls{0};
+bool phys_log_due(std::atomic<uint64_t>& n) {
+    const uint64_t k = n.fetch_add(1, std::memory_order_relaxed);
+    return k < 400 || k % 256 == 0;
+}
+#endif
 std::map<uint64_t, uint16_t> g_phys;   // granule base -> mask of the physical pages mapped in it (bit n = page n of the granule)
 // The pages set in g_phys, kept up to date by map and unmap. The limit check used to add them up over the whole map on every call: with
 // XC2 NS2's ~2.5 GiB of mesh pools that is ~40k granules, ~1 ms per call, and the game maps a new pool in ~70 calls on its main thread
@@ -883,6 +893,10 @@ void map_physical_memory(::Ctx* c) {
         g_phys_pages += static_cast<uint64_t>(std::popcount(add));
     }
     NXLOG_D(kTag, "MapPhysicalMemory(addr %llx, size %llx)", U(addr), U(size));
+#if defined(NXRT_PS5)
+    if (phys_log_due(g_map_calls))
+        NXLOG_I(kTag, "MapPhysicalMemory #%llu: %llx+%llx", U(g_map_calls.load(std::memory_order_relaxed)), U(addr), U(size));
+#endif
     svc_ret(c, kernel::kOk);
 }
 
@@ -896,8 +910,13 @@ void unmap_physical_memory(::Ctx* c) {
         fail(c, "UnmapPhysicalMemory", kernel::kInvalidSize, addr, size, 0);
         return;
     }
+    if (const SvcGpuIdleHook hook = g_gpu_idle_hook.load(std::memory_order_acquire)) hook();   // before g_mu: the renderer may need it
     std::lock_guard lk(g_mu);
     const uint64_t end = addr + size;
+#if defined(NXRT_PS5)
+    if (phys_log_due(g_unmap_calls))
+        NXLOG_I(kTag, "UnmapPhysicalMemory #%llu: %llx+%llx", U(g_unmap_calls.load(std::memory_order_relaxed)), U(addr), U(size));
+#endif
     if (end < addr || !in_map_region(addr, size)) {
         fail(c, "UnmapPhysicalMemory (outside the map region)", kernel::kInvalidMemoryState, addr, size, 0);
         return;
@@ -967,6 +986,8 @@ void flush_data_cache(::Ctx* c) {
 }
 
 }  // namespace
+
+void svc_set_gpu_idle_hook(SvcGpuIdleHook hook) { g_gpu_idle_hook.store(hook, std::memory_order_release); }
 
 uint64_t svc_current_heap_size() {
     std::lock_guard lk(g_mu);

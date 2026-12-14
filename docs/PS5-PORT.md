@@ -101,3 +101,14 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - The console's pages are 16 KiB: a protection change covers the whole 16 KiB page that holds it. The write tracker
   (`mem/write_watch.cpp`) protects 4 KiB pages; on the console four of them share one fault, which it must expect
   before NVN memory pools are tracked (stage 2).
+- The console's GPU reaches memory through the CPU's own addresses (RADV imports host memory by giving the pages GPU
+  access, and every mapping `compat/win32_memory.cpp` makes has GPU read and write). A draw still on the GPU when the
+  guest unmaps a pool therefore writes into whatever the guest maps at that address next; on Windows the import pins
+  the old pages instead. Run 1797286131 (2026-12-14) died 105 s in, going back to the title screen: Kirby's allocator
+  (sdk `f_750014e860`) followed a free-list link at guest 0x4000001500 that held `ff000000ff000000` (opaque black
+  pixels) and the host load took a protection fault. The PC build does not do this. UnmapPhysicalMemory now waits for
+  n2den's queue to go idle first (`svc_set_gpu_idle_hook`, `NXRT_PS5_UNMAP_GPU_IDLE`), and the console's log lists the
+  Map/UnmapPhysicalMemory calls. Open: work n2den has not submitted yet when the guest unmaps is not covered.
+- Crash reports on the console add the trap number (9: protection fault, where FreeBSD reports the instruction's own
+  address as the faulting one), the error code and the host registers; `symbolize.sh --disasm` prints the
+  instructions around the faulting one.

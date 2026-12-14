@@ -56,6 +56,11 @@ uint64_t svc_current_heap_size();
 // so a caller outside the kernel can hand the guest a memory block that lies above the guest allocator's heap but is still heap
 // memory as far as the SVCs are concerned. Added for the NS2 root arenas (xc2_boot.cpp, HANDOVER 88); nothing else calls it.
 uint64_t svc_heap_extend(uint64_t bytes);
+// kar-ns2-ps5-recomp: called before UnmapPhysicalMemory gives pages back (null: nothing). On the PS5 the GPU reaches guest memory
+// through the CPU's own addresses, so work still on the GPU would write into whatever the guest maps there next (on Windows an
+// imported page stays pinned until the GPU lets go). The renderer installs a wait for its queue here (nvn_n2den.cpp).
+using SvcGpuIdleHook = void (*)();
+void svc_set_gpu_idle_hook(SvcGpuIdleHook hook);
 // The physical memory the process may use: what GetInfo(TotalMemorySize) reports and the ceiling svcSetHeapSize enforces together with the
 // mapped module images and a fixed overhead (the kernel's resource limit). Default 0xCD500000 (a console application's pool);
 // [memory] app_memory_mb overrides.
