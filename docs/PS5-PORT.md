@@ -78,6 +78,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   compile-check the runtime without the rest of the stack: `prospero-clang++ -std=c++20 -fsyntax-only -mcx16
   -I runtime/ps5/compat -include runtime/ps5/compat/ps5_prelude.h -I runtime/include -I runtime/src -I recomp/include
   -DNXRT_PS5=1 <file>`.
+- The guest's alias window (0x4000000000, 128 GiB) is held against the console's own allocations
+  (`compat/win32_memory.cpp` holds): Windows never hands out memory that high, the console's kernel does, and the
+  platform's heap put a 64 MiB block in it during n2den's first run (MapPhysicalMemory refused, the game stopped). A
+  hold reads as free to VirtualQuery and gives way to a fixed-address reservation or view inside it.
 - Host thread stacks come from direct memory (`compat/win32_core.cpp` CreateThread, 16 KiB guard page, freed by the
   next CreateThread once the thread has ended): the console's pthread stacks are charged to flexible memory, and the
   runtime's 64 MiB per guest thread ran it out at the 8th thread. `launch.env` sets 16 MiB

@@ -84,6 +84,42 @@ int main() {
   CHECK(VirtualQuery((void*)0x5000000000ull, &mi, sizeof mi) && mi.State == MEM_FREE && mi.RegionSize > 0);
   CHECK(!IsBadReadPtr(&local, 4));
   CHECK(IsBadReadPtr((void*)0x5000000000ull, 4));
+  // 10. a hold (the guest's alias window on the console): free to VirtualQuery, closed to the console's own choices, open to
+  //     a fixed-address reservation or view, and back in the hold once that is released.
+  {
+    const uint64_t kHold = 0x5000000000ull, kHoldSize = 1ull << 30;
+    CHECK(nxrt_ps5_hold_free_range(kHold, kHoldSize));
+    CHECK(!nxrt_ps5_hold_free_range(kHold, kHoldSize));                       // not free any more: refused
+    CHECK(VirtualQuery((void*)(kHold + 0x123000), &mi, sizeof mi) && mi.State == MEM_FREE &&
+          (uint64_t)mi.BaseAddress + mi.RegionSize == kHold + kHoldSize);
+    bool landed_inside = false;                                               // anywhere: never inside the hold
+    void* many[64];
+    for (auto& m : many) {
+      m = VirtualAlloc(nullptr, 64u << 20, MEM_RESERVE, PAGE_READWRITE);
+      CHECK(m);
+      if ((uint64_t)m < kHold + kHoldSize && (uint64_t)m + (64u << 20) > kHold) landed_inside = true;
+    }
+    CHECK(!landed_inside);
+    for (auto m : many) CHECK(VirtualFree(m, 0, MEM_RELEASE));
+    void* in = VirtualAlloc((void*)(kHold + 0x4000000), 0x20000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);   // fixed: taken
+    CHECK(in == (void*)(kHold + 0x4000000));
+    *(volatile uint64_t*)in = 99;
+    CHECK(VirtualQuery(in, &mi, sizeof mi) && mi.State == MEM_COMMIT);
+    CHECK(VirtualQuery((void*)(kHold + 0x1000), &mi, sizeof mi) && mi.State == MEM_FREE &&
+          (uint64_t)mi.BaseAddress + mi.RegionSize == kHold + 0x4000000);       // free up to the region of ours
+    CHECK(!VirtualAlloc((void*)(kHold + 0x4010000), 0x20000, MEM_RESERVE, PAGE_READWRITE));   // overlaps ours: refused
+    CHECK(VirtualFree(in, 0, MEM_RELEASE));
+    CHECK(VirtualQuery(in, &mi, sizeof mi) && mi.State == MEM_FREE);
+    void* again = VirtualAlloc((void*)(kHold + 0x4000000), 0x10000, MEM_RESERVE, PAGE_READWRITE);   // back in the hold: takeable
+    CHECK(again == (void*)(kHold + 0x4000000));
+    CHECK(VirtualFree(again, 0, MEM_RELEASE));
+    HANDLE hs = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE | SEC_RESERVE, 0, 1u << 20, nullptr);
+    void* view = MapViewOfFileEx(hs, FILE_MAP_ALL_ACCESS, 0, 0, 1u << 20, (void*)(kHold + 0x8000000));   // a view inside
+    CHECK(view == (void*)(kHold + 0x8000000));
+    CHECK(UnmapViewOfFile(view));
+    CHECK(VirtualQuery(view, &mi, sizeof mi) && mi.State == MEM_FREE);
+    CloseHandle(hs);
+  }
   std::printf("%s (%d failed)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;
 }

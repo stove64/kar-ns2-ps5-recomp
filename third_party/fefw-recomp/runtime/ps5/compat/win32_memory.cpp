@@ -111,6 +111,47 @@ bool reserve_exactly(uint64_t address, uint64_t size) {
            where == reinterpret_cast<void*>(address);
 }
 
+// ---- holds ----------------------------------------------------------------------------------------
+// Address space the runtime means to leave free for the guest (its alias region, where MapPhysicalMemory lands) but that
+// the console would hand out: Windows gives memory from low addresses up and never reaches 0x4000000000, the console's
+// kernel does not (Kirby's first n2den run found a 64 MiB block of the platform's heap at 0x4110c00000 inside the alias
+// region and stopped, 2026-12-14). A hold is a reservation of ours with no Region: VirtualQuery calls it free, a
+// reservation or view at a fixed address inside it takes its range out of the hold, and releasing that range gives it back.
+std::map<uint64_t, uint64_t> g_holds;   // base -> end
+
+bool held(uint64_t address, uint64_t size) {
+    auto it = g_holds.upper_bound(address);
+    if (it == g_holds.begin()) return false;
+    --it;
+    return address >= it->first && address + size <= it->second;
+}
+uint64_t hold_end(uint64_t address) {   // the end of the hold `address` is in (held(address, 1) first)
+    auto it = std::prev(g_holds.upper_bound(address));
+    return it->second;
+}
+bool overlaps_region(uint64_t address, uint64_t size) {
+    auto it = g_regions.lower_bound(address);
+    if (it != g_regions.end() && it->first < address + size) return true;
+    if (it == g_regions.begin()) return false;
+    --it;
+    return it->second.base + it->second.size > address;
+}
+// A fixed-address reservation: inside a hold, the hold's placeholder for the range is let go first.
+bool reserve_fixed(uint64_t address, uint64_t size) {
+    if (held(address, size)) {
+        if (overlaps_region(address, size)) return false;
+        munmap(reinterpret_cast<void*>(address), size);
+    }
+    if (reserve_exactly(address, size)) return true;
+    if (held(address, size)) reserve_exactly(address, size);   // put the hold back
+    return false;
+}
+// A range of ours is let go: inside a hold it goes back to the hold.
+void give_back(uint64_t address, uint64_t size) {
+    munmap(reinterpret_cast<void*>(address), size);
+    if (held(address, size)) reserve_exactly(address, size);
+}
+
 void release_direct(int64_t physical, uint64_t size) {
     if (sceKernelReleaseDirectMemory(physical, size) == 0) g_direct_bytes.fetch_sub(size, std::memory_order_relaxed);
 }
@@ -327,7 +368,7 @@ void release_private(Region& r) {
         if (it->second.physical >= 0) release_direct(it->second.physical, kChunk);
         it = g_chunks.erase(it);
     }
-    munmap(reinterpret_cast<void*>(r.base), r.size);
+    give_back(r.base, r.size);
 }
 
 // ---- queries --------------------------------------------------------------------------------------
@@ -373,6 +414,17 @@ void describe(const Region& r, uint64_t address, MEMORY_BASIC_INFORMATION* info)
 // "reserved" (taken by something that cannot be seen from here, or not available to titles).
 void describe_foreign(uint64_t address, MEMORY_BASIC_INFORMATION* info) {
     std::memset(info, 0, sizeof(*info));
+    if (held(address, 1)) {   // free to the runtime, up to the hold's end or the next region of ours
+        const uint64_t base = align_down(address, kPage);
+        uint64_t limit = hold_end(address);
+        auto next = g_regions.upper_bound(base);
+        if (next != g_regions.end()) limit = std::min(limit, next->second.base);
+        info->BaseAddress = reinterpret_cast<PVOID>(base);
+        info->RegionSize = limit - base;
+        info->State = MEM_FREE;
+        info->Protect = PAGE_NOACCESS;
+        return;
+    }
     void *start = nullptr, *end = nullptr;
     uint32_t protection = 0;
     if (sceKernelQueryMemoryProtection(reinterpret_cast<void*>(address), &start, &end, &protection) == 0 && start &&
@@ -413,6 +465,15 @@ Section::~Section() {
 
 }  // namespace
 
+// ---- holds (win32_api.h) ---------------------------------------------------------------------------
+bool nxrt_ps5_hold_free_range(uint64_t base, uint64_t size) {
+    std::lock_guard lock(g_mutex);
+    if (base % kChunk || size % kChunk || size == 0) return false;
+    if (!reserve_exactly(base, size)) return false;   // the range must be free now
+    g_holds[base] = base + size;
+    return true;
+}
+
 // ---- the Win32 functions --------------------------------------------------------------------------
 LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD type, DWORD protect) {
     std::lock_guard lock(g_mutex);
@@ -422,7 +483,7 @@ LPVOID VirtualAlloc(LPVOID address, SIZE_T size, DWORD type, DWORD protect) {
         const uint64_t length = align_up(reinterpret_cast<uint64_t>(address) + size, kChunk) - base;
         uint64_t at = base;
         if (base) {
-            if (!reserve_exactly(base, length)) {
+            if (!reserve_fixed(base, length)) {
                 SetLastError(ERROR_INVALID_ADDRESS);
                 return nullptr;
             }
@@ -572,7 +633,7 @@ LPVOID MapViewOfFileEx(HANDLE mapping, DWORD access, DWORD offset_high, DWORD of
     std::lock_guard lock(g_mutex);
     uint64_t at = reinterpret_cast<uint64_t>(address);
     if (at) {
-        if (at % kChunk || !reserve_exactly(at, length)) {
+        if (at % kChunk || !reserve_fixed(at, length)) {
             SetLastError(ERROR_INVALID_ADDRESS);
             return nullptr;
         }
@@ -608,7 +669,7 @@ BOOL UnmapViewOfFile(LPCVOID address) {
         const Region r = it->second;
         g_regions.erase(it);
         for (auto c = g_chunks.lower_bound(r.base); c != g_chunks.end() && c->first < r.base + r.size;) c = g_chunks.erase(c);
-        munmap(reinterpret_cast<void*>(r.base), r.size);
+        give_back(r.base, r.size);
         s = r.section;
         s->views.erase(std::remove(s->views.begin(), s->views.end(), r.base), s->views.end());
     }

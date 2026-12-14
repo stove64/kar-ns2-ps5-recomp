@@ -6,7 +6,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include "win32_types.h"
+#include <string.h>
 #include <strings.h>
+
+// PS5 only (win32_memory.cpp): keep [base, base + size) out of the console's hands while it stays free to the runtime:
+// reserved, but VirtualQuery calls it free and a fixed-address VirtualAlloc or MapViewOfFileEx inside it succeeds. For the
+// guest's alias region (runtime mem/memory.cpp). False if the range is not free now or not 64 KiB aligned.
+bool nxrt_ps5_hold_free_range(uint64_t base, uint64_t size);
 
 // MSVC's case-insensitive string compares, as the C library has them.
 inline int _stricmp(const char* a, const char* b) { return strcasecmp(a, b); }

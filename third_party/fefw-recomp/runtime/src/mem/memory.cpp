@@ -363,7 +363,22 @@ bool init(const Config& cfg) {
             chosen = select_alias_base();
             g_alias_base.store(chosen, std::memory_order_release);
         }
+#ifdef NXRT_PS5
+        // The console's kernel hands out addresses anywhere, the platform's heap grows all game long and RADV maps on demand:
+        // a guard dropped at the first MapPhysicalMemory (below) left the window open, and a 64 MiB heap block landed in it
+        // (2026-12-14). The compat layer holds it for good instead: reserved against the kernel, free to every check here.
+        static bool held = false;
+        if (!held) {
+            held = nxrt_ps5_hold_free_range(chosen, kAliasSize);
+            if (held) NXLOG_I(kTag, "init: alias window %llx (+%llx) held against the console's allocations",
+                              static_cast<unsigned long long>(chosen), static_cast<unsigned long long>(kAliasSize));
+            else NXLOG_W(kTag, "init: alias window %llx (+%llx) could not be held", static_cast<unsigned long long>(chosen),
+                         static_cast<unsigned long long>(kAliasSize));
+        }
+        if (false) {
+#else
         if (g_alias_guard.load(std::memory_order_relaxed) == 0) {
+#endif
             void* guard = VirtualAlloc(reinterpret_cast<void*>(chosen), static_cast<SIZE_T>(kAliasSize), MEM_RESERVE, PAGE_NOACCESS);
             if (guard && reinterpret_cast<uint64_t>(guard) == chosen) {
                 g_alias_guard.store(chosen, std::memory_order_release);
