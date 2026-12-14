@@ -170,3 +170,6 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   the game's own allocation of 72 MB failed at 686 s (MapPhysicalMemory error 1455, then the guest's svcBreak): out of
   direct memory with guest pages 4.7 GB, malloc 2.4 GB, host stacks 0.23 GB. n2den's storage cache budget defaulted to
   half the device (RADV reports the whole pool): `EDEN_NX2_NVN_STORAGE_BUDGET_MIB=512`.
+- Run 1797297516 (storage budget 512): gone at ~200 s in a race, out of direct memory again; the storage cache was still
+  1.1 GB, nearly all textures the game holds. The game was told it has 10.5 GiB (TotalMemorySize, the Switch 2 default)
+  while the console has 11.4 for everything: `NXRT_MEMORY_APP_MEMORY_MB=6144` now (its pages peaked at 4.7 GB).
