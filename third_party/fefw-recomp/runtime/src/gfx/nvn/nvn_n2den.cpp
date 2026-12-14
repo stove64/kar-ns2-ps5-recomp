@@ -230,7 +230,7 @@ std::atomic<uint64_t> g_presented{0};
 // kar-ns2-ps5-recomp: UnmapPhysicalMemory waits for the GPU first (svc_set_gpu_idle_hook). The console's GPU reaches imported guest
 // memory through the CPU's addresses, so a draw still in flight would land in whatever the guest maps there next: Kirby's allocator
 // found opaque-black pixels in its free list after the menu went back to the title screen (2026-12-14). Windows pins imported
-// pages instead. NXRT_PS5_UNMAP_GPU_IDLE=0 turns the wait off.
+// pages instead. NXRT_PS5_UNMAP_GPU_IDLE=1 turns the wait on (off by default).
 struct GpuIdle {
     VkQueue queue = VK_NULL_HANDLE;
     void (*lock_queue)(bool) = nullptr;
@@ -242,7 +242,7 @@ std::atomic<uint64_t> g_idle_waits{0}, g_idle_us{0};
 void WaitGpuIdleBeforeUnmap() {
     static const bool on = [] {
         const char* v = std::getenv("NXRT_PS5_UNMAP_GPU_IDLE");
-        const bool enabled = !(v && v[0] == '0');
+        const bool enabled = v && v[0] == '1';   // off by default: 17.7 s of waits in 65 s, and the crash came anyway (1797288336)
         NXLOG_I(kTag, "UnmapPhysicalMemory waits for the GPU first: %s (NXRT_PS5_UNMAP_GPU_IDLE)", enabled ? "on" : "off");
         return enabled;
     }();

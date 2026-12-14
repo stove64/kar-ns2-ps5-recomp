@@ -13,6 +13,8 @@
 // reserved, but VirtualQuery calls it free and a fixed-address VirtualAlloc or MapViewOfFileEx inside it succeeds. For the
 // guest's alias region (runtime mem/memory.cpp). False if the range is not free now or not 64 KiB aligned.
 bool nxrt_ps5_hold_free_range(uint64_t base, uint64_t size);
+// ps5_watch.cpp (diagnostic): watch one guest address for writes, NXRT_PS5_WATCH=<hex> (default 0x4000001500, 0 = off).
+void nxrt_ps5_watch_start();
 
 // MSVC's case-insensitive string compares, as the C library has them.
 inline int _stricmp(const char* a, const char* b) { return strcasecmp(a, b); }

@@ -370,6 +370,7 @@ bool init(const Config& cfg) {
         static bool held = false;
         if (!held) {
             held = nxrt_ps5_hold_free_range(chosen, kAliasSize);
+            nxrt_ps5_watch_start();   // kar-ns2-ps5-recomp diagnostic: what overwrites the address-region list (PS5-PORT.md)
             if (held) NXLOG_I(kTag, "init: alias window %llx (+%llx) held against the console's allocations",
                               static_cast<unsigned long long>(chosen), static_cast<unsigned long long>(kAliasSize));
             else NXLOG_W(kTag, "init: alias window %llx (+%llx) could not be held", static_cast<unsigned long long>(chosen),

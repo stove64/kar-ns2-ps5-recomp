@@ -108,7 +108,12 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   (sdk `f_750014e860`) followed a free-list link at guest 0x4000001500 that held `ff000000ff000000` (opaque black
   pixels) and the host load took a protection fault. The PC build does not do this. UnmapPhysicalMemory now waits for
   n2den's queue to go idle first (`svc_set_gpu_idle_hook`, `NXRT_PS5_UNMAP_GPU_IDLE`), and the console's log lists the
-  Map/UnmapPhysicalMemory calls. Open: work n2den has not submitted yet when the guest unmaps is not covered.
+  Map/UnmapPhysicalMemory calls. Run 1797288336 crashed the same way at 65 s (the link held ffdfe4eaffdfe5ea) after
+  4,572 waits that took 17.7 s in all, so the wait is off by default (`NXRT_PS5_UNMAP_GPU_IDLE=1`). The guest's
+  mimalloc reported "cannot decommit OS memory (error 7)" just before: the list was already broken. The node lies in
+  the alias window's first granule, whose first page the game maps at 3.2 s (`MapPhysicalMemory #1: 4000000000+1000`).
+  `compat/ps5_watch.cpp` (`NXRT_PS5_WATCH`, on at 0x4000001500) logs every change of those 16 bytes and every CPU
+  instruction that writes their 16 KiB page; a change with no CPU write behind it points at the GPU.
 - Crash reports on the console add the trap number (9: protection fault, where FreeBSD reports the instruction's own
   address as the faulting one), the error code and the host registers; `symbolize.sh --disasm` prints the
   instructions around the faulting one.
