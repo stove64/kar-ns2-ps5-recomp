@@ -20,3 +20,14 @@ struct passwd* getpwuid(uid_t) {
 }
 
 }
+
+// The thread-local wrappers' init functions for n2den's three record-ahead flags (video_core/nvn/prerec_probe.h). An
+// extern thread_local variable is read through a weak reference to its init function, which exists only when the
+// definition needs dynamic initialisation; these are constants (false, false, 0 in prerec_probe.cpp), so the reference
+// stays undefined and resolves to null on Linux. The console's title converter refuses any undefined import, weak or
+// not, and lld 18 has no -z nodynamic-undefined-weak: empty init functions are what the variables need.
+extern "C" {
+void _ZTHN11VideoCommon3Nvn6PreRec6Detail8ra_aheadE() {}
+void _ZTHN11VideoCommon3Nvn6PreRec6Detail8ra_traceE() {}
+void _ZTHN11VideoCommon3Nvn6PreRec6Detail14ra_trace_firedE() {}
+}
