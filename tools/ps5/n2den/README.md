@@ -9,7 +9,7 @@ own smoke test runs before anything goes to the console. docs/PS5-PORT.md, stage
 | --- | --- |
 | `fetch-n2den.sh` | the source zip of release v0.1.5 (n2den 0.5.2) and the libraries n2den pins (fmt, sirit, SPIRV-Headers, Vulkan-Headers, Vulkan-Utility-Libraries, VMA, xbyak, nlohmann/json, Boost headers), checked against SHA-256 where they are archives; then the patches |
 | `patch_n2den.py` | the changes to n2den's source, each an exact replacement that must match once (a newer source stops with the missing text); a second run changes nothing |
-| `CMakeLists.txt` | the library outside n2den's own project, which configures the whole emulator: its sources as `src/nvnhle/CMakeLists.txt` lists them, Eden's `common` and `shader_recompiler`, the host shaders (glslangValidator), the translation epoch |
+| `CMakeLists.txt` | the library outside n2den's own project (in the title, VMA's implementation is the runtime's: `N2DEN_SHARED_VMA`), which configures the whole emulator: its sources as `src/nvnhle/CMakeLists.txt` lists them, Eden's `common` and `shader_recompiler`, the host shaders (glslangValidator), the translation epoch |
 | `ps5_display_surface.cpp` | the console's display as the Vulkan surface (`VK_KHR_display`, the 60 Hz mode), adapted from EglantinePS5 |
 | `ps5_n2den_prelude.h` | what libc++ 18 lacks for Eden's code (`std::atomic_ref`) |
 | `host_smoke_shim.h` | the host smoke test's `_aligned_malloc` |

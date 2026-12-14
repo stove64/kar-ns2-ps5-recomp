@@ -61,9 +61,13 @@ target_include_directories(stb PUBLIC ${N2DEN_SRC}/externals/stb)
 add_library(bc_decoder STATIC ${N2DEN_SRC}/externals/bc_decoder/bc_decoder.cpp)
 target_include_directories(bc_decoder PUBLIC ${N2DEN_SRC}/externals/bc_decoder)
 
+# VMA: in the title, the runtime's (one implementation, compiled by the runtime with the same settings: dynamic Vulkan
+# functions); n2den then leaves out its own vma_impl.cpp. The host build compiles n2den's pinned copy.
+set(N2DEN_VMA_INCLUDE "${N2DEN_DEPS}/vma-3.3.0/include" CACHE PATH "folder with vk_mem_alloc.h")
+option(N2DEN_SHARED_VMA "VMA's implementation comes from the program n2den is linked into" OFF)
 add_library(vulkan_headers INTERFACE)
 target_include_directories(vulkan_headers INTERFACE ${N2DEN_DEPS}/vulkan-headers/include
-                           ${N2DEN_DEPS}/vulkan-utility/include ${N2DEN_DEPS}/vma/include)
+                           ${N2DEN_DEPS}/vulkan-utility/include ${N2DEN_VMA_INCLUDE})
 target_compile_definitions(vulkan_headers INTERFACE VK_NO_PROTOTYPES)
 add_library(header_libs INTERFACE)
 target_include_directories(header_libs INTERFACE ${N2DEN_DEPS}/json/include ${N2DEN_DEPS}/xbyak)
@@ -156,7 +160,10 @@ set(NVNHLE_SUPPORT_SOURCES
     ${VC}/sync_counters.cpp ${VC}/back_thread_stats.cpp ${VC}/fsr.cpp ${VC}/n2den_debug_control.cpp
     ${VC}/renderer_vulkan/vk_resource_pool.cpp
     ${SRC}/core/frontend/framebuffer_layout.cpp ${SRC}/core/frontend/emu_window.cpp
-    ${SRC}/nvnhle/vma_impl.cpp ${SRC}/nvnhle/embed.cpp ${SRC}/nvnhle/debug_tools.cpp)
+    ${SRC}/nvnhle/embed.cpp ${SRC}/nvnhle/debug_tools.cpp)
+if (NOT N2DEN_SHARED_VMA)
+    list(APPEND NVNHLE_SUPPORT_SOURCES ${SRC}/nvnhle/vma_impl.cpp)
+endif()
 file(GLOB NVNHLE_API_SOURCES ${SRC}/core/hle/nvn/*.cpp)
 list(FILTER NVNHLE_API_SOURCES EXCLUDE REGEX "_emu\\.cpp$")
 list(APPEND NVNHLE_API_SOURCES ${SRC}/core/arm/symbols.cpp)

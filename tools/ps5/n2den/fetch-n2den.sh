@@ -42,7 +42,8 @@ fetch_git eden-emulator/sirit v1.0.5 sirit
 fetch_git KhronosGroup/SPIRV-Headers vulkan-sdk-1.4.341.0 spirv-headers
 fetch_git KhronosGroup/Vulkan-Headers v1.4.345 vulkan-headers
 fetch_git KhronosGroup/Vulkan-Utility-Libraries v1.4.345 vulkan-utility
-fetch_git GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.3.0 vma
+# Its own folder name: build-kar.sh's deps already hold the runtime's VMA (3.4.0) as vma/, which the title's n2den uses.
+fetch_git GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator v3.3.0 vma-3.3.0
 fetch_git herumi/xbyak v7.40.1 xbyak
 fetch_git nlohmann/json v3.12.0 json
 
