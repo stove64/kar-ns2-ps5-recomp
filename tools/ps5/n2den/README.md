@@ -28,6 +28,8 @@ own smoke test runs before anything goes to the console. docs/PS5-PORT.md, stage
 5. `shader_recompiler/ir_opt/global_memory_to_storage_buffer_pass.cpp`: `#include <atomic>` (MSVC brought it in).
 6. `vulkan_common/vulkan_device.cpp`: `EDEN_NVN_DEVICE_BUDGET_MIB` caps the device memory budget the texture cache trims
    against (85% of it): the console's GPU and the game share one pool of direct memory.
+7. `common/fs/path_util.cpp`: the data folder the embedder gives is honoured off Windows too (it was ignored: no log,
+   settings or pipeline cache on the console).
 
 Every change carries the comment `kar-ns2-ps5-recomp`.
 

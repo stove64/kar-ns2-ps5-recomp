@@ -26,6 +26,10 @@
 #include <vector>
 
 #include <windows.h>
+#ifdef NXRT_PS5
+#include <sys/stat.h>
+#include <cerrno>
+#endif
 
 #include "nvnhle/embed.h"
 #include "nxrt/abi.h"
@@ -697,6 +701,15 @@ bool start(const StartDesc& desc, std::string* error) {
         const size_t slash = dir.find_last_of("\\/");
         data_dir = (slash == std::string::npos ? std::string{"."} : dir.substr(0, slash)) + "/user";
     }
+#ifdef NXRT_PS5
+    // kar-ns2-ps5-recomp: the folders n2den writes in (its log, settings, pipeline cache), made here: the console's libc
+    // refuses lstat in a title, which std::filesystem::create_directories may use.
+    for (const char* sub : {"", "/log", "/config", "/cache", "/cache/shader"}) {
+        const std::string dir = data_dir + sub;
+        if (::mkdir(dir.c_str(), 0777) != 0 && errno != EEXIST)
+            NXLOG_W(kTag, "cannot make %s (errno %d)", dir.c_str(), errno);
+    }
+#endif
     info.data_directory = data_dir.c_str();
     info.host.guest_clock_ticks = ClockTicks;
     info.host.guest_time_ns = TimeNs;

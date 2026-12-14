@@ -102,6 +102,14 @@ CHANGES = [
      "        const u64 bytes = static_cast<u64>(std::strtoull(cap, nullptr, 10)) << 20;\n"
      "        if (bytes != 0) {\n            result = result == 0 ? bytes : (std::min)(result, bytes);\n        }\n    }\n"
      "    return result;\n}"),
+
+    # 7. The data folder the embedder gives (SetAppDirectory) is honoured off Windows too. Without it the console's n2den
+    #    looked for ./user, then $XDG_DATA_HOME/eden (no home there): no log, no settings, no pipeline cache kept.
+    ("src/common/fs/path_util.cpp",
+     "#else\n        eden_path = GetCurrentDir() / PORTABLE_DIR;\n        if (!Exists(eden_path) || !IsDir(eden_path)) {",
+     "#else\n        if (eden_path.empty()) {  // kar-ns2-ps5-recomp: a host-given folder wins, as on Windows\n"
+     "            eden_path = GetCurrentDir() / PORTABLE_DIR;\n        }\n"
+     "        if (!Exists(eden_path) || !IsDir(eden_path)) {"),
 ]
 
 

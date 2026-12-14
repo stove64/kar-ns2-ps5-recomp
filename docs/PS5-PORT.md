@@ -132,3 +132,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   report, the largest free run at 0.09 GB. The breakdown: guest physical pages 4.65 GB, 73 host stacks 1.17 GB of which
   0.6 MiB was ever used (the deepest 20 KiB), the renderer and the rest ~4.7 GB. `NXRT_THREADS_HOST_STACK_MB` is now 2
   and the budget 4096.
+- n2den kept no data on the console: off Windows its path code ignored the folder the runtime gives and fell back to
+  `./user` (missing) and then `$XDG_DATA_HOME/eden`, so there was no `eden_log.txt`, no settings and no pipeline cache
+  between runs. Patch 7 honours the given folder, and the runtime makes `/app0/user` and its `log`, `config` and
+  `cache/shader` before Start.
