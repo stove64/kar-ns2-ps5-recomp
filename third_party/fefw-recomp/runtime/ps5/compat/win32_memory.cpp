@@ -31,6 +31,7 @@
 #include <ps5platform/kernel.h>
 
 #include "win32_internal.h"
+#include "nxrt/log.h"
 
 using win32::as;
 using win32::Object;
@@ -179,7 +180,37 @@ int64_t allocate_direct(uint64_t count) {
 
 // Put physical memory where a reservation was: the reservation is taken away for the range and the
 // memory mapped there, without replacing anything (only this file maps inside its reservations).
+// kar-ns2-ps5-recomp: a range this file is about to map over must be its own reservation, which the kernel reports with no
+// access. Anything mapped there is someone else's (RADV places VkDeviceMemory from 0x40_0000_0000, where the guest's alias
+// window lies) and munmap would pull it from under its owner, whose GPU then writes into the guest's new memory: Kirby's
+// allocator list at guest 0x4000001500 held pixels twice (PS5-PORT.md). Such a range is refused and logged instead.
+bool foreign_mapping(uint64_t address, uint64_t size) {
+    uint64_t at = address;
+    const uint64_t end = address + size;
+    while (at < end) {
+        void *start = nullptr, *stop = nullptr;
+        uint32_t protection = 0;
+        if (sceKernelQueryMemoryProtection(reinterpret_cast<void*>(at), &start, &stop, &protection) != 0 || !stop) {
+            at = align_down(at, kChunk) + kChunk;   // nothing mapped here (a reservation): the next chunk
+            continue;
+        }
+        if (protection != 0 && reinterpret_cast<uint64_t>(start) < end) {
+            static std::atomic<int> logged{0};
+            if (logged.fetch_add(1) < 50)
+                NXLOG_E("ps5.memory", "refusing to map over %llx+%llx: %p-%p is mapped by someone else (protection 0x%x)",
+                        static_cast<unsigned long long>(address), static_cast<unsigned long long>(size), start, stop,
+                        static_cast<unsigned>(protection));
+            return true;
+        }
+        const uint64_t next = reinterpret_cast<uint64_t>(stop);
+        if (next <= at) return false;
+        at = next;
+    }
+    return false;
+}
+
 bool map_over(uint64_t address, int64_t physical, uint64_t size, Access a) {
+    if (foreign_mapping(address, size)) return false;
     munmap(reinterpret_cast<void*>(address), size);
     void* where = reinterpret_cast<void*>(address);
     const int result = sceKernelMapDirectMemory(&where, size, console_protection(a == kNone ? kReadWrite : a),

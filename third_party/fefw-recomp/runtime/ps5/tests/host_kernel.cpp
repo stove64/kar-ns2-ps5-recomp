@@ -44,3 +44,13 @@ int32_t sceKernelQueryMemoryProtection(void* a, void** s, void** e, uint32_t* pr
 #include "win32_internal.h"
 static thread_local DWORD e; DWORD GetLastError() { return e; } void SetLastError(DWORD v) { e = v; }
 BOOL CloseHandle(HANDLE h) { win32::release(static_cast<win32::Object*>(h)); return TRUE; }
+
+// The runtime's logger, for compat files that log (win32_memory.cpp's foreign-mapping refusal): to stderr here.
+#include <cstdarg>
+#include <cstdio>
+#include "nxrt/log.h"
+namespace nxrt {
+void logf(LogLevel, const char* tag, const char* fmt, ...) {
+  std::va_list ap; va_start(ap, fmt); std::fprintf(stderr, "[%s] ", tag); std::vfprintf(stderr, fmt, ap); std::fputc('\n', stderr); va_end(ap);
+}
+}  // namespace nxrt

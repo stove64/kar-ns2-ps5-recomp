@@ -10,7 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/ps5platform"
 cp "${PS5_PAYLOAD_SDK:?set PS5_PAYLOAD_SDK}/target/include/ps5platform/kernel.h" "$work/ps5platform/"
-flags=(-std=c++20 -O2 -DWIN32_COMPAT_NO_TRY -I"$work" -I"$compat" -include "$compat/ps5_prelude.h")
+flags=(-std=c++20 -O2 -DWIN32_COMPAT_NO_TRY -I"$work" -I"$compat" -I"$here/../../include" -include "$compat/ps5_prelude.h")
 clang++ "${flags[@]}" -o "$work/memory_test" "$here/memory_test.cpp" "$here/host_kernel.cpp" "$compat/win32_memory.cpp"
 clang++ "${flags[@]}" -o "$work/fiber_test" "$here/fiber_test.cpp" "$here/host_kernel.cpp" "$compat/win32_memory.cpp" "$compat/win32_fibers.cpp"
 "$work/memory_test"

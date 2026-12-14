@@ -148,3 +148,15 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   every thread that asks for no size a 2 MiB stack in direct memory (a wrap of mine collided with it and is gone). It
   is also where malloc goes (the platform's heap, wrapped the same way). The run had 12 first-start workers instead of
   n2den's 4; `EDEN_NX2_NVN_FIRST_START_WORKERS` is commented out again until the crash is understood.
+- RADV places VkDeviceMemory from 0x40_0000_0000 (PS5_Vulkan docs: a 256 GiB device-memory region, first fit in 2 MiB
+  granules), and the platform heap (malloc) sits at 0x20_0000_0000 + 16 GiB, which is why the alias window moved from
+  0x20_0000_0000 to 0x40_0000_0000 in the first place: the window now lies at the start of RADV's region. The compat
+  layer's map_over unmapped whatever was in a range before mapping guest memory there; if RADV memory was there, its GPU
+  writes then landed in guest memory, which matches the pixels in Kirby's allocator list at guest 0x4000001500. map_over
+  now refuses (and logs `ps5.memory: refusing to map over ...`) a range the kernel reports as mapped by anyone (host
+  test 11). A 128 GiB window that avoids both is not to be had below 0x71_0000_0000; that line in the log would say the
+  window has to shrink or move.
+- Run 1797294023 (4 workers): free ride for minutes at 45-60 fps, then a race at 17-40 fps; the title gone at ~730 s
+  with the console out of direct memory (largest free run 0.09 GB) and n2den rejecting shaders with std::bad_alloc.
+  n2den's device heap reported 6.5 GB used of a 6.6 GB budget (RADV's count, which includes imported guest pools) with
+  2.9 GB of its own blocks; malloc (the platform heap, direct memory) is part of "the rest" too.

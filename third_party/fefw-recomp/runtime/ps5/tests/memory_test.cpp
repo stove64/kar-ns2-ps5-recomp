@@ -1,3 +1,4 @@
+#include <sys/mman.h>
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include <csetjmp>
 #include <csignal>
@@ -119,6 +120,18 @@ int main() {
     CHECK(UnmapViewOfFile(view));
     CHECK(VirtualQuery(view, &mi, sizeof mi) && mi.State == MEM_FREE);
     CloseHandle(hs);
+    // 11. someone else's mapping inside a region of ours (RADV's device memory over the alias window): committing there is
+    // refused, and the stranger's memory is left as it was.
+    void* region = VirtualAlloc((void*)(kHold + 0xC000000), 0x40000, MEM_RESERVE, PAGE_READWRITE);
+    CHECK(region == (void*)(kHold + 0xC000000));
+    void* stranger = mmap((char*)region + 0x10000, 0x10000, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+    CHECK(stranger == (char*)region + 0x10000);
+    *(volatile uint64_t*)stranger = 0x5eed;
+    CHECK(!VirtualAlloc((char*)region + 0x10000, 0x10000, MEM_COMMIT, PAGE_READWRITE));
+    CHECK(*(volatile uint64_t*)stranger == 0x5eed);
+    CHECK(VirtualAlloc(region, 0x10000, MEM_COMMIT, PAGE_READWRITE) == region);   // the chunk before it is still ours to use
+    *(volatile uint64_t*)region = 1;
+    CHECK(VirtualFree(region, 0, MEM_RELEASE));
   }
   std::printf("%s (%d failed)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;
