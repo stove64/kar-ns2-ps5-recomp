@@ -3670,10 +3670,15 @@ int main(int argc, char **argv) {
     if (nvn_n2den) {
         nxrt::nvn::n2den::StartDesc nd;
 #ifdef NXRT_PS5
-        // The console: no window; n2den presents on the display plane at the TV's one mode (tools/ps5/n2den).
+        // The console: no window; n2den presents on the display plane (tools/ps5/n2den), in the mode of NXRT_PS5_OUTPUT's
+        // height (default 1080) when the TV lists one. launch.env sets the game's own output to match (NXRT_AM_RESOLUTION).
         nd.native_window = nullptr;
-        nd.width = 3840;
-        nd.height = 2160;
+        {
+            const char* v = std::getenv("NXRT_PS5_OUTPUT");
+            const uint32_t h = v && *v ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : 1080u;
+            nd.height = h >= 2160 ? 2160u : h >= 1440 ? 1440u : 1080u;
+            nd.width = nd.height * 16 / 9;
+        }
 #else
         nd.native_window = nxrt::platform::native_hwnd();
         RECT rc{};

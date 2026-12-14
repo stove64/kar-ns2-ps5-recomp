@@ -15,6 +15,8 @@
 bool nxrt_ps5_hold_free_range(uint64_t base, uint64_t size);
 // ps5_watch.cpp (diagnostic): watch one guest address for writes, NXRT_PS5_WATCH=<hex> (default 0x4000001500, 0 = off).
 void nxrt_ps5_watch_start();
+// win32_memory.cpp: direct memory held by the compat layer, the largest free run, the total, free flexible memory.
+void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* total, uint64_t* flexible_free);
 
 // MSVC's case-insensitive string compares, as the C library has them.
 inline int _stricmp(const char* a, const char* b) { return strcasecmp(a, b); }

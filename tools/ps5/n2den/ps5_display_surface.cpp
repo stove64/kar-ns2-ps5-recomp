@@ -4,6 +4,7 @@
 // (blackbearreloaded/ProsperoEden, GPL-3.0-or-later), which does the same for Eden's renderer on the same driver.
 // The 60 Hz mode is taken (Kirby paces itself at 60); the driver lists 120 Hz first when the output offers it.
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 
 #include "video_core/vulkan_common/vulkan_wrapper.h"
@@ -51,8 +52,24 @@ VkSurfaceKHR CreatePs5DisplaySurface(const vk::Instance& instance) {
         std::fprintf(stderr, "[n2den] PS5 display: the display has no mode\n");
         throw vk::Exception(VK_ERROR_INITIALIZATION_FAILED);
     }
+    // The output height asked for (NXRT_PS5_OUTPUT, default 1080: a quarter of 4K's pixels to present and upscale into,
+    // and memory the game needs); the 60 Hz mode of that height when the driver lists one, else the first 60 Hz mode.
+    unsigned want = 1080;
+    if (const char* v = std::getenv("NXRT_PS5_OUTPUT"); v && *v) want = static_cast<unsigned>(std::strtoul(v, nullptr, 10));
+    for (const auto& candidate : modes)
+        std::fprintf(stderr, "[n2den] PS5 display: mode %ux%u at %.2f Hz\n", candidate.parameters.visibleRegion.width,
+                     candidate.parameters.visibleRegion.height, candidate.parameters.refreshRate / 1000.0);
     VkDisplayModePropertiesKHR mode = modes.front();
+    bool found = false;
     for (const auto& candidate : modes) {
+        if (candidate.parameters.refreshRate < 119000 && candidate.parameters.visibleRegion.height == want) {
+            mode = candidate;
+            found = true;
+            break;
+        }
+    }
+    for (const auto& candidate : modes) {
+        if (found) break;
         if (candidate.parameters.refreshRate < 119000) {   // millihertz: the 60 Hz mode
             mode = candidate;
             break;

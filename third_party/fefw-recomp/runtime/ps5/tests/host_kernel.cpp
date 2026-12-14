@@ -15,6 +15,9 @@ static void init() { if (g_fd < 0) { g_fd = memfd_create("direct", 0); ftruncate
 static int prot_of(int p) { int r = 0; if (p & 0x11) r |= PROT_READ; if (p & 0x22) r |= PROT_WRITE|PROT_READ; return r; }
 extern "C" {
 int64_t sceKernelGetDirectMemorySize() { return 12ll << 30; }
+int32_t sceKernelAvailableDirectMemorySize(int64_t, int64_t, size_t, int64_t* start, size_t* size) {
+  std::lock_guard l(g_mu); init(); *start = g_next; *size = size_t((12ll << 30) - g_next); return 0; }
+int32_t sceKernelAvailableFlexibleMemorySize(size_t* size) { *size = 512u << 20; return 0; }
 int32_t sceKernelAllocateDirectMemory(int64_t, int64_t, size_t len, size_t align, int, int64_t* out) {
   std::lock_guard l(g_mu); init(); g_next = (g_next + align - 1) & ~int64_t(align - 1);
   if (g_next + int64_t(len) > (12ll << 30)) return int32_t(0x8002000c);

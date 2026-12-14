@@ -148,6 +148,22 @@ void guard_loop(Settings s) {
         raise_peak(f);
         const double gb = static_cast<double>(f) / kBytesPerGb;
 
+#if defined(NXRT_PS5)
+        // kar-ns2-ps5-recomp: the console's direct memory every 10 s. The runtime's footprint is only its own share; the
+        // renderer (RADV) takes the rest from the same 11.7 GiB, and a MapPhysicalMemory that finds none left fails (1455).
+        {
+            static Clock::time_point next_ps5 = Clock::now();
+            if (Clock::now() >= next_ps5) {
+                next_ps5 = Clock::now() + std::chrono::seconds(10);
+                uint64_t ours = 0, largest = 0, total = 0, flex = 0;
+                nxrt_ps5_memory_report(&ours, &largest, &total, &flex);
+                NXLOG_I("memory", "console direct memory %.2f GB: runtime %.2f GB, largest free run %.2f GB, the rest %.2f GB (renderer and "
+                        "others, at most); free flexible memory %.0f MB",
+                        total / kBytesPerGb, ours / kBytesPerGb, largest / kBytesPerGb,
+                        total > ours + largest ? (total - ours - largest) / kBytesPerGb : 0.0, flex / 1048576.0);
+            }
+        }
+#endif
         if (Clock::now() >= next_log) {
             next_log = Clock::now() + std::chrono::seconds(30);
             NXLOG_I("memory", "footprint %.2f GB (peak %.2f GB, limit %.1f GB)", gb,

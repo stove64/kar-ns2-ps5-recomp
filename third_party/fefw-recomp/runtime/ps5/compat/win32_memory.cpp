@@ -729,3 +729,17 @@ BOOL GetProcessMemoryInfo(HANDLE, PPROCESS_MEMORY_COUNTERS counters, DWORD size)
     if (size >= sizeof(PROCESS_MEMORY_COUNTERS_EX)) reinterpret_cast<PROCESS_MEMORY_COUNTERS_EX*>(counters)->PrivateUsage = direct;
     return TRUE;
 }
+
+// kar-ns2-ps5-recomp: what the console's memory looks like (memguard's PS5 line). `ours`: direct memory this file holds;
+// `largest_free`: the largest free run of direct memory left; `flexible_free`: free flexible memory (pthread stacks, libc).
+void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* total, uint64_t* flexible_free) {
+    *ours = g_direct_bytes.load(std::memory_order_relaxed);
+    *total = uint64_t(sceKernelGetDirectMemorySize());
+    int64_t start = 0;
+    size_t available = 0;
+    if (sceKernelAvailableDirectMemorySize(0, int64_t(*total), 0x10000, &start, &available) != 0) available = 0;
+    *largest_free = available;
+    size_t flex = 0;
+    if (sceKernelAvailableFlexibleMemorySize(&flex) != 0) flex = 0;
+    *flexible_free = flex;
+}

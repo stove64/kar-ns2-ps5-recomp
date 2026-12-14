@@ -117,3 +117,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - Crash reports on the console add the trap number (9: protection fault, where FreeBSD reports the instruction's own
   address as the faulting one), the error code and the host registers; `symbolize.sh --disasm` prints the
   instructions around the faulting one.
+- Run 1797289858 (2026-12-14, write watch on): no corruption of the list node in 78 s, but MapPhysicalMemory found no
+  direct memory left at 66 s and 78 s (`committing ... failed, error 1455`), with the runtime's own share at 5.8 GB:
+  the renderer held the other ~6 GB. The game composed at native 3840x2160 with its scene up to 3072x1728 (the
+  console reports a 4K monitor). `launch.env` now asks for 1080p: `NXRT_AM_RESOLUTION=1920x1080` (the game's output,
+  its scene up to 1536x864) and `NXRT_PS5_OUTPUT=1080` (n2den's size and the TV's 1080p 60 Hz mode when the driver
+  lists one; every mode is printed to stderr). memguard logs the console's direct memory every 10 s.
