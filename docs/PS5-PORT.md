@@ -128,3 +128,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   run of direct memory was 0.02-0.3 GB from 80 s on. Now: n2den's budget is capped (`EDEN_NVN_DEVICE_BUDGET_MIB=3072`,
   patch 6), and memguard breaks the runtime's share down every 10 s (guest physical pages, heap, host stacks with their
   measured depth; the CreateThread stacks commit 16 MiB each). n2den's own log is `/app0/user/log/eden_log.txt`.
+- Run 1797291453 (budget 3072): choppy menus, a long load, 4-5 fps for 30 s, and the title gone at ~114 s with no
+  report, the largest free run at 0.09 GB. The breakdown: guest physical pages 4.65 GB, 73 host stacks 1.17 GB of which
+  0.6 MiB was ever used (the deepest 20 KiB), the renderer and the rest ~4.7 GB. `NXRT_THREADS_HOST_STACK_MB` is now 2
+  and the budget 4096.
