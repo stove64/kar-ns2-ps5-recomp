@@ -173,3 +173,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - Run 1797297516 (storage budget 512): gone at ~200 s in a race, out of direct memory again; the storage cache was still
   1.1 GB, nearly all textures the game holds. The game was told it has 10.5 GiB (TotalMemorySize, the Switch 2 default)
   while the console has 11.4 for everything: `NXRT_MEMORY_APP_MEMORY_MB=6144` now (its pages peaked at 4.7 GB).
+- Run 1797298057 (told 6 GiB): the game's pages stayed at 4.7 GB (it does not size itself from the total), out of
+  direct memory again at 252 s. Flexible memory: 1 GiB asked, 411 MB of it free all game long, so the request is now
+  768 MiB (`title_files.py`, ~256 MB more direct memory). memguard also prints the 64 KiB granules the guest's pages lie
+  in, which is what the host backs.

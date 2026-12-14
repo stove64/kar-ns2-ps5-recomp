@@ -762,6 +762,10 @@ uint64_t run_of(uint64_t g) {
     auto it = g_run_of.find(g);
     return it == g_run_of.end() ? 0 : it->second;
 }
+GaugeHook gauge_physical_granules("mem.physical_granule_bytes", [] {   // the 64 KiB granules those pages lie in (host backing)
+    std::lock_guard lk(g_mu);
+    return static_cast<int64_t>(g_phys.size() * kGranule);
+});
 GaugeHook gauge_physical_bytes("mem.physical_bytes", [] {   // MapPhysicalMemory pages mapped now
     std::lock_guard lk(g_mu);
     return static_cast<int64_t>(g_phys_pages * mem::kPage);

@@ -169,8 +169,9 @@ void guard_loop(Settings s) {
                             mapped / kBytesPerGb, peak / kBytesPerGb, static_cast<unsigned long long>(fallbacks));
                 }
                 // Where the runtime's share goes: the guest's physical pages (MapPhysicalMemory), its heap, the host stacks.
-                int64_t physical = 0, windows = 0;
+                int64_t physical = 0, windows = 0, granules = 0;
                 for (const auto& [name, value] : gauge_read_all()) {
+                    if (name == "mem.physical_granule_bytes") granules = value;
                     if (name == "mem.physical_bytes") physical = value;
                     else if (name == "mem.windows") windows = value;
                 }
@@ -184,8 +185,9 @@ void guard_loop(Settings s) {
                             static_cast<long long>(windows), static_cast<unsigned long long>(n), held / 1048576.0, used / 1048576.0,
                             deepest / 1048576.0);
                 } else {
-                    NXLOG_I("memory", "  runtime: guest physical pages %.2f GB, heap %.2f GB (granted %.2f GB)", physical / kBytesPerGb,
-                            mem::heap_committed() / kBytesPerGb, mem::heap_granted() / kBytesPerGb);
+                    NXLOG_I("memory", "  runtime: guest physical pages %.2f GB in 64 KiB granules of %.2f GB, heap %.2f GB (granted %.2f GB)",
+                            physical / kBytesPerGb, granules / kBytesPerGb, mem::heap_committed() / kBytesPerGb,
+                            mem::heap_granted() / kBytesPerGb);
                 }
             }
         }

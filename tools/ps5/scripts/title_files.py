@@ -4,8 +4,8 @@
 
     title_files.py --title-id PPSA97292 --name "KAR Recomp" --icon launcher/public/icon.png --out <folder>
 
-param.json as PS5_VulkanTemplate's new-title.py writes it, for a 60 Hz title with 1 GiB of flexible memory (the most
-the console grants; the kernel's default is 448 MiB); icon0.png: the launcher's icon at 512x512 on a dark background.
+param.json as PS5_VulkanTemplate's new-title.py writes it, for a 60 Hz title with 768 MiB of flexible memory (1 GiB is
+the most the console grants, the kernel's default is 448 MiB; Kirby used ~613 MB); icon0.png: the launcher's icon at 512x512 on a dark background.
 """
 import argparse
 import datetime
@@ -29,7 +29,7 @@ def param_json(title_id, name):
         "contentVersion": "01.000.000",
         "downloadDataSize": 256,
         "gameIntent": {"permittedIntents": [{"intentType": "launchActivity"}]},
-        "kernel": {"flexibleMemorySize": 1024 << 20},
+        "kernel": {"flexibleMemorySize": 768 << 20},   # 1 GiB left 411 MB of it unused all game long (run 1797298057)
         "localizedParameters": {"defaultLanguage": "en-US", "en-US": {"titleName": name}},
         "masterVersion": "01.00",
         "pubtools": {
