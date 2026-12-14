@@ -7,6 +7,7 @@
 #include "nxrt/diag.h"
 #include "nxrt/gauge.h"
 #include "nxrt/log.h"
+#include "nxrt/memory.h"
 
 #include <windows.h>
 #include <psapi.h>
@@ -161,6 +162,25 @@ void guard_loop(Settings s) {
                         "others, at most); free flexible memory %.0f MB",
                         total / kBytesPerGb, ours / kBytesPerGb, largest / kBytesPerGb,
                         total > ours + largest ? (total - ours - largest) / kBytesPerGb : 0.0, flex / 1048576.0);
+                // Where the runtime's share goes: the guest's physical pages (MapPhysicalMemory), its heap, the host stacks.
+                int64_t physical = 0, windows = 0;
+                for (const auto& [name, value] : gauge_read_all()) {
+                    if (name == "mem.physical_bytes") physical = value;
+                    else if (name == "mem.windows") windows = value;
+                }
+                static int stack_round = 0;
+                if (stack_round++ % 3 == 0) {   // the stack scan reads every stack: every 30 s
+                    uint64_t n = 0, held = 0, deepest = 0, used = 0;
+                    nxrt_ps5_stack_report(&n, &held, &deepest, &used);
+                    NXLOG_I("memory", "  runtime: guest physical pages %.2f GB, heap %.2f GB (granted %.2f GB), alias views %lld; %llu host "
+                            "stacks hold %.0f MB, used %.1f MB in all, the deepest %.2f MB",
+                            physical / kBytesPerGb, mem::heap_committed() / kBytesPerGb, mem::heap_granted() / kBytesPerGb,
+                            static_cast<long long>(windows), static_cast<unsigned long long>(n), held / 1048576.0, used / 1048576.0,
+                            deepest / 1048576.0);
+                } else {
+                    NXLOG_I("memory", "  runtime: guest physical pages %.2f GB, heap %.2f GB (granted %.2f GB)", physical / kBytesPerGb,
+                            mem::heap_committed() / kBytesPerGb, mem::heap_granted() / kBytesPerGb);
+                }
             }
         }
 #endif

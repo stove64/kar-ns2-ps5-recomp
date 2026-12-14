@@ -197,6 +197,7 @@ struct Stack {
     pthread_t thread{};
     void* memory = nullptr;
     std::atomic<bool>* done = nullptr;
+    SIZE_T size = 0;   // above the guard
 };
 std::mutex g_stacks_mutex;
 std::vector<Stack> g_stacks;
@@ -659,7 +660,7 @@ HANDLE CreateThread(LPSECURITY_ATTRIBUTES, SIZE_T stack_size, LPTHREAD_START_ROU
     }
     {
         std::lock_guard lock(g_stacks_mutex);
-        g_stacks.push_back({t->handle, memory, done});
+        g_stacks.push_back({t->handle, memory, done, size});
     }
     if (thread_id) *thread_id = t->id;
     return t;
@@ -941,4 +942,29 @@ BOOL GetSystemTimes(LPFILETIME idle, LPFILETIME kernel, LPFILETIME user) {
     if (kernel) to_filetime(0, kernel);
     if (user) to_filetime(0, user);
     return FALSE;   // not readable on the console: callers show no CPU figure
+}
+
+// kar-ns2-ps5-recomp: the CreateThread stacks (memguard's PS5 line): how many, the direct memory they hold, and how deep
+// the deepest one and all of them together have been used. A stack is zeroed when it is committed, so the first page
+// from the bottom that holds anything but zeros marks the deepest point that thread reached (a read of live stacks:
+// racy, but only ever an estimate).
+void nxrt_ps5_stack_report(uint64_t* count, uint64_t* committed, uint64_t* max_used, uint64_t* total_used) {
+    std::lock_guard lock(g_stacks_mutex);
+    *count = g_stacks.size();
+    *committed = *max_used = *total_used = 0;
+    for (const Stack& s : g_stacks) {
+        *committed += s.size + kStackGuard;
+        const auto* base = static_cast<const uint64_t*>(static_cast<const void*>(static_cast<const char*>(s.memory) + kStackGuard));
+        const uint64_t words = s.size / 8;
+        uint64_t first = words;
+        for (uint64_t page = 0; page < words; page += 512) {
+            bool any = false;
+            for (uint64_t i = page; i < page + 512 && i < words; ++i)
+                if (base[i]) { any = true; break; }
+            if (any) { first = page; break; }
+        }
+        const uint64_t used = (words - first) * 8;
+        *total_used += used;
+        if (used > *max_used) *max_used = used;
+    }
 }

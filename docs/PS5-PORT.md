@@ -123,3 +123,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   console reports a 4K monitor). `launch.env` now asks for 1080p: `NXRT_AM_RESOLUTION=1920x1080` (the game's output,
   its scene up to 1536x864) and `NXRT_PS5_OUTPUT=1080` (n2den's size and the TV's 1080p 60 Hz mode when the driver
   lists one; every mode is printed to stderr). memguard logs the console's direct memory every 10 s.
+- Run 1797290579 (1080p): menus without a crash, 18-58 fps; a free ride started and the game aborted at 127 s on its own
+  (mimalloc: "unable to allocate memory", then svcBreak). The runtime's share had grown to 7.2 GB and the largest free
+  run of direct memory was 0.02-0.3 GB from 80 s on. Now: n2den's budget is capped (`EDEN_NVN_DEVICE_BUDGET_MIB=3072`,
+  patch 6), and memguard breaks the runtime's share down every 10 s (guest physical pages, heap, host stacks with their
+  measured depth; the CreateThread stacks commit 16 MiB each). n2den's own log is `/app0/user/log/eden_log.txt`.

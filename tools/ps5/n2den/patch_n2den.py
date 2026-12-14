@@ -91,6 +91,17 @@ CHANGES = [
     ("src/shader_recompiler/ir_opt/global_memory_to_storage_buffer_pass.cpp",
      "#include <array>\n#include <bit>\n",
      "#include <array>\n#include <atomic>  // kar-ns2-ps5-recomp: std::atomic, not brought in by the others here\n#include <bit>\n"),
+
+    # 6. A cap on the device memory budget the texture cache trims against. On the console the GPU's memory and the game's
+    #    are one pool (11.4 GiB of direct memory), and the game itself held 7.2 GB when it ran out (run 1797290579).
+    ("src/video_core/vulkan_common/vulkan_device.cpp",
+     "        result = (std::min)(result, device_access_memory);\n    }\n    return result;\n}",
+     "        result = (std::min)(result, device_access_memory);\n    }\n"
+     "    // kar-ns2-ps5-recomp: EDEN_NVN_DEVICE_BUDGET_MIB caps it (the console shares one pool with the game).\n"
+     "    if (const char* cap = std::getenv(\"EDEN_NVN_DEVICE_BUDGET_MIB\"); cap != nullptr && *cap != '\\0') {\n"
+     "        const u64 bytes = static_cast<u64>(std::strtoull(cap, nullptr, 10)) << 20;\n"
+     "        if (bytes != 0) {\n            result = result == 0 ? bytes : (std::min)(result, bytes);\n        }\n    }\n"
+     "    return result;\n}"),
 ]
 
 
