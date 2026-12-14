@@ -162,6 +162,26 @@ std::string build_report(const EXCEPTION_RECORD* rec, const CONTEXT* cx, DWORD t
         const ULONG_PTR kind = rec->ExceptionInformation[0];
         const char* what = kind == 0 ? "reading" : kind == 1 ? "writing" : kind == 8 ? "executing" : "accessing";
         appendf(out, "  %s address 0x%llx\n", what, static_cast<unsigned long long>(rec->ExceptionInformation[1]));
+#if defined(NXRT_PS5)
+        // kar-ns2-ps5-recomp: the trap behind the signal and the host registers, so a protection fault can be read.
+        if (rec->NumberParameters >= 4) {
+            const unsigned long long trap = rec->ExceptionInformation[2];
+            appendf(out, "  trap %llu (%s), error code 0x%llx\n", trap,
+                    trap == 12 ? "page fault" : trap == 9 ? "protection fault: the address above is the instruction's"
+                                                          : trap == 17 ? "alignment check" : "other",
+                    static_cast<unsigned long long>(rec->ExceptionInformation[3]));
+        }
+        if (cx) {
+            appendf(out, "  host rax %016llx rbx %016llx rcx %016llx rdx %016llx\n", (unsigned long long)cx->Rax,
+                    (unsigned long long)cx->Rbx, (unsigned long long)cx->Rcx, (unsigned long long)cx->Rdx);
+            appendf(out, "  host rsi %016llx rdi %016llx rbp %016llx rsp %016llx\n", (unsigned long long)cx->Rsi,
+                    (unsigned long long)cx->Rdi, (unsigned long long)cx->Rbp, (unsigned long long)cx->Rsp);
+            appendf(out, "  host r8  %016llx r9  %016llx r10 %016llx r11 %016llx\n", (unsigned long long)cx->R8,
+                    (unsigned long long)cx->R9, (unsigned long long)cx->R10, (unsigned long long)cx->R11);
+            appendf(out, "  host r12 %016llx r13 %016llx r14 %016llx r15 %016llx\n", (unsigned long long)cx->R12,
+                    (unsigned long long)cx->R13, (unsigned long long)cx->R14, (unsigned long long)cx->R15);
+        }
+#endif
     }
 
     // Last guest function: the lifted function whose host code contains the faulting instruction.

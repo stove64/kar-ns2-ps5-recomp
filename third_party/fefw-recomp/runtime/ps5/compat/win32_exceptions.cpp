@@ -128,9 +128,14 @@ void on_signal(int signal, siginfo_t* info, void* raw) {
     if (record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION) {
         // The page-fault error code: bit 1 a write, bit 4 an instruction fetch.
         const uint64_t err = uc->uc_mcontext.mc_err;
-        record.NumberParameters = 2;
+        record.NumberParameters = 4;
         record.ExceptionInformation[0] = (err & 0x10) ? 8 : (err & 0x2) ? 1 : 0;
         record.ExceptionInformation[1] = reinterpret_cast<ULONG_PTR>(info ? info->si_addr : nullptr);
+        // Beyond Windows' two: the trap number and error code (kar-ns2-ps5-recomp). A protection fault (trap 9: a
+        // non-canonical address, a misaligned aligned-SSE access) also lands here as SIGSEGV/SIGBUS, and FreeBSD then
+        // reports the instruction's own address in si_addr, so the report needs these to tell it from a page fault (12).
+        record.ExceptionInformation[2] = uc->uc_mcontext.mc_trapno;
+        record.ExceptionInformation[3] = err;
     }
     CONTEXT context;
     to_context(uc->uc_mcontext, &context);
