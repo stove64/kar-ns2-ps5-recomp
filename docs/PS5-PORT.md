@@ -177,3 +177,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   direct memory again at 252 s. Flexible memory: 1 GiB asked, 411 MB of it free all game long, so the request is now
   768 MiB (`title_files.py`, ~256 MB more direct memory). memguard also prints the 64 KiB granules the guest's pages lie
   in, which is what the host backs.
+
+- The biggest share of the malloc heap was ours to choose: launch.env had the PC's `EDEN_NX2_NVN_COMPUTE_AT_CREATE=idle`
+  and `EDEN_NX2_NVN_PRECOMPILE=1`, so n2den compiled every compute program the game creates (4,755 from the store before
+  the first frame) and kept every pipeline; n2den's own note puts that at ~1 MiB of driver memory each, ~4 GiB for
+  Kirby's ~5,300. The malloc heap stood at 1.25 GB 10 s after start. Both are off now: compute pipelines at first
+  dispatch.
