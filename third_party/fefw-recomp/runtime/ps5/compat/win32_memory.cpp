@@ -774,3 +774,17 @@ void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* to
     if (sceKernelAvailableFlexibleMemorySize(&flex) != 0) flex = 0;
     *flexible_free = flex;
 }
+
+#if __has_include(<ps5platform/heap.h>) && !defined(NXRT_PS5_HOST_TEST)
+#include <ps5platform/heap.h>
+// The platform's heap (malloc, operator new: n2den's and RADV's host allocations), in direct memory of its own.
+void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks) {
+    struct ps5_heap_stats stats{};
+    ps5_heap_stats(&stats);
+    *mapped = stats.mapped_bytes;
+    *peak = stats.peak_bytes;
+    *fallbacks = stats.libc_fallbacks;
+}
+#else
+void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks) { *mapped = *peak = *fallbacks = 0; }
+#endif

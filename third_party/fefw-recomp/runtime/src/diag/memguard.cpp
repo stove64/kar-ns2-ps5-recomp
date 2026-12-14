@@ -162,6 +162,12 @@ void guard_loop(Settings s) {
                         "others, at most); free flexible memory %.0f MB",
                         total / kBytesPerGb, ours / kBytesPerGb, largest / kBytesPerGb,
                         total > ours + largest ? (total - ours - largest) / kBytesPerGb : 0.0, flex / 1048576.0);
+                {
+                    uint64_t mapped = 0, peak = 0, fallbacks = 0;
+                    nxrt_ps5_heap_report(&mapped, &peak, &fallbacks);
+                    NXLOG_I("memory", "  malloc heap (renderer, driver, runtime): %.2f GB (peak %.2f GB), %llu served by libc instead",
+                            mapped / kBytesPerGb, peak / kBytesPerGb, static_cast<unsigned long long>(fallbacks));
+                }
                 // Where the runtime's share goes: the guest's physical pages (MapPhysicalMemory), its heap, the host stacks.
                 int64_t physical = 0, windows = 0;
                 for (const auto& [name, value] : gauge_read_all()) {

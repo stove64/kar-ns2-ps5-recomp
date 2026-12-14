@@ -18,6 +18,8 @@ void nxrt_ps5_watch_start();
 // win32_memory.cpp: direct memory held by the compat layer, the largest free run, the total, free flexible memory.
 // win32_core.cpp: CreateThread stacks: count, direct memory held, deepest use, all use (bytes).
 void nxrt_ps5_stack_report(uint64_t* count, uint64_t* committed, uint64_t* max_used, uint64_t* total_used);
+// win32_memory.cpp: the platform heap (malloc) in direct memory: mapped now, peak, allocations libc served instead.
+void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks);
 void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* total, uint64_t* flexible_free);
 
 // MSVC's case-insensitive string compares, as the C library has them.
