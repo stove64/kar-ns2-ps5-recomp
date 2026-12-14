@@ -61,10 +61,10 @@ target_include_directories(stb PUBLIC ${N2DEN_SRC}/externals/stb)
 add_library(bc_decoder STATIC ${N2DEN_SRC}/externals/bc_decoder/bc_decoder.cpp)
 target_include_directories(bc_decoder PUBLIC ${N2DEN_SRC}/externals/bc_decoder)
 
-# VMA: in the title, the runtime's (one implementation, compiled by the runtime with the same settings: dynamic Vulkan
-# functions); n2den then leaves out its own vma_impl.cpp. The host build compiles n2den's pinned copy.
-set(N2DEN_VMA_INCLUDE "${N2DEN_DEPS}/vma-3.3.0/include" CACHE PATH "folder with vk_mem_alloc.h")
-option(N2DEN_SHARED_VMA "VMA's implementation comes from the program n2den is linked into" OFF)
+# VMA: n2den's own copy, at its pin (3.3.0), beside the runtime's. nvnhle_prefix.h renames every VMA symbol to n2den_vma...
+# so the two never meet; 3.4.0 has three functions (vma*Dedicated*) the renames do not cover, so the pin matters.
+set(N2DEN_VMA_INCLUDE "${N2DEN_DEPS}/vma-3.3.0/include" CACHE PATH "folder with vk_mem_alloc.h (VMA 3.3.0)")
+option(N2DEN_SHARED_VMA "leave out n2den's VMA implementation (only if the program provides n2den_vma*)" OFF)
 add_library(vulkan_headers INTERFACE)
 target_include_directories(vulkan_headers INTERFACE ${N2DEN_DEPS}/vulkan-headers/include
                            ${N2DEN_DEPS}/vulkan-utility/include ${N2DEN_VMA_INCLUDE})
@@ -177,7 +177,8 @@ target_include_directories(n2den_nvnhle PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/host
     ${N2DEN_SRC}/externals/fsr4-vk/third_party/fidelityfx-api/api/include)
 target_compile_definitions(n2den_nvnhle PUBLIC N2DEN_NVNHLE_LIBRARY)
 if (N2DEN_PS5)
-    target_sources(n2den_nvnhle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ps5_display_surface.cpp)
+    target_sources(n2den_nvnhle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/ps5_display_surface.cpp
+                   ${CMAKE_CURRENT_SOURCE_DIR}/ps5_libc_gaps.cpp)
 endif()
 target_compile_options(n2den_nvnhle PRIVATE "SHELL:-include ${SRC}/nvnhle/nvnhle_prefix.h")
 target_link_libraries(n2den_nvnhle PUBLIC common shader_recompiler stb bc_decoder gpu_logging vulkan_headers header_libs)
