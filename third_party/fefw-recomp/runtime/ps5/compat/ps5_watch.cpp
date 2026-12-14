@@ -53,7 +53,9 @@ LONG CALLBACK on_fault(PEXCEPTION_POINTERS p) {
     const EXCEPTION_RECORD* r = p->ExceptionRecord;
     if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->NumberParameters < 2) return EXCEPTION_CONTINUE_SEARCH;
     const uint64_t at = r->ExceptionInformation[1];
-    if (at < g_page || at >= g_page + kHostPage || !g_armed.load(std::memory_order_acquire)) return EXCEPTION_CONTINUE_SEARCH;
+    // Any write fault on the page is ours, armed flag or not: two threads that fault together see the flag the first one
+    // already cleared, and the second must not be passed on as a crash (run 1797289193 died of exactly that at 44 s).
+    if (at < g_page || at >= g_page + kHostPage || r->ExceptionInformation[0] != 1) return EXCEPTION_CONTINUE_SEARCH;
     sceKernelMprotect(reinterpret_cast<void*>(g_page), kHostPage, kRw);
     g_armed.store(false, std::memory_order_release);
     g_traps.fetch_add(1, std::memory_order_relaxed);
