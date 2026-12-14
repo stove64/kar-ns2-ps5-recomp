@@ -136,3 +136,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   `./user` (missing) and then `$XDG_DATA_HOME/eden`, so there was no `eden_log.txt`, no settings and no pipeline cache
   between runs. Patch 7 honours the given folder, and the runtime makes `/app0/user` and its `log`, `config` and
   `cache/shader` before Start.
+- Run 1797292324, the first with a working data folder: n2den saw an empty shader store ("first start"), compiled each
+  compute program as the game created it (3,148 in 189 s, 200-600 ms each, mostly in RADV's create) and held the game
+  at its present from 30 s on until they drained ("holding the game while 558 pipeline builds finish"): the loading
+  screen never ended. The hold gives up after 15 minutes. `EDEN_NX2_NVN_FIRST_START_WORKERS=12` (the game is held
+  meanwhile); `EDEN_NX2_NVN_FIRST_START_HOLD=0` would skip the hold and play with the compiles in the background.
