@@ -141,3 +141,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   at its present from 30 s on until they drained ("holding the game while 558 pipeline builds finish"): the loading
   screen never ended. The hold gives up after 15 minutes. `EDEN_NX2_NVN_FIRST_START_WORKERS=12` (the game is held
   meanwhile); `EDEN_NX2_NVN_FIRST_START_HOLD=0` would skip the hold and play with the compiles in the background.
+- Run 1797292819: the first start finished (menu at 114 s, then up to 42 fps; RADV's own cache had brought pipeline
+  creation down to ~1 ms, the translation is what is left) and died at 142 s in
+  `Shader::Optimization::DeadCodeEliminationPass` on a first-start compute worker, reading an instruction-list link with
+  garbage upper bits, with 2 GB free. The console's default pthread stack is much smaller than a Windows thread's 1 MiB
+  and the shader recompiler recurses deeply: every pthread_create is now wrapped (`--wrap=pthread_create`,
+  `compat/ps5_pthread_stack.cpp`) to give at least `NXRT_PS5_PTHREAD_STACK_MB` (default 2) unless the caller brings
+  its own stack. The default size is printed to stderr once.

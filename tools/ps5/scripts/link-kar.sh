@@ -61,8 +61,10 @@ if $platform_has_localeconv && [[ " ${radv_link_flags[*]} " != *" --defsym=local
     radv_link_flags+=(--defsym=localeconv=ps5_localeconv --version-script "$work/localeconv-local.map")
 fi
 # --no-dependent-libraries: the runtime's #pragma comment(lib, ...) names Windows libraries.
+# --wrap=pthread_create: every thread gets at least NXRT_PS5_PTHREAD_STACK_MB of stack (compat/ps5_pthread_stack.cpp).
 "$sdk/bin/prospero-lld" "${radv_linker_script[@]}" --eh-frame-hdr "${radv_link_flags[@]}" \
     --version-script "$native/app-symbols.map" --exclude-libs=ALL --no-dependent-libraries --gc-sections \
+    --wrap=pthread_create \
     -e _start -o "$work/llvm-pie.elf" \
     "$work/obj/app_crt.o" "$work/obj/kar_main.o" "$work/obj/xc2_stub.o" @"$build/lift/objects.rsp" \
     "$build/runtime/libnxrt_ps5.a" "$build/runtime/libnxrt_ps5_vorbis.a" \
