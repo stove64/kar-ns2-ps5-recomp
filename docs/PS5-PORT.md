@@ -166,3 +166,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   1.2 GB of it), less than 0.1 GB free. The window now starts at **0x2400000000** on the console (right after the
   platform heap; PS5-PORT's probe table had measured it free), and only its part below 0x4000000000 is held, so RADV's
   region is never reserved by the runtime. The write watch is off by default.
+- Run 1797296597 (window at 0x2400000000): no driver crash; 11 minutes of menus, free ride and races, smoother, then
+  the game's own allocation of 72 MB failed at 686 s (MapPhysicalMemory error 1455, then the guest's svcBreak): out of
+  direct memory with guest pages 4.7 GB, malloc 2.4 GB, host stacks 0.23 GB. n2den's storage cache budget defaulted to
+  half the device (RADV reports the whole pool): `EDEN_NX2_NVN_STORAGE_BUDGET_MIB=512`.
