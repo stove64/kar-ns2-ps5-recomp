@@ -769,8 +769,23 @@ BOOL GetProcessMemoryInfo(HANDLE, PPROCESS_MEMORY_COUNTERS counters, DWORD size)
 namespace {
 int64_t g_scratch = -1;
 }
+namespace {
+bool scratch_cover_locked(uint64_t address, uint64_t size);
+}
+
 bool nxrt_ps5_scratch_cover(uint64_t address, uint64_t size) {
     std::lock_guard lock(g_mutex);
+    return scratch_cover_locked(address, size);
+}
+
+// The same from a fault handler: never waits (the faulting thread may hold the lock), false when it is taken.
+bool nxrt_ps5_scratch_cover_try(uint64_t address, uint64_t size) {
+    std::unique_lock lock(g_mutex, std::try_to_lock);
+    return lock.owns_lock() && scratch_cover_locked(address, size);
+}
+
+namespace {
+bool scratch_cover_locked(uint64_t address, uint64_t size) {
     if (address % kChunk || size % kChunk || !held(address, size)) return false;
     for (uint64_t at = address; at < address + size; at += kChunk)
         if (region_at(at)) return false;   // taken again already
@@ -796,6 +811,7 @@ bool nxrt_ps5_scratch_cover(uint64_t address, uint64_t size) {
     }
     return true;
 }
+}  // namespace
 
 void nxrt_ps5_scratch_uncover(uint64_t address, uint64_t size) {
     std::lock_guard lock(g_mutex);

@@ -278,3 +278,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - Run 1797361081: no `malloc heap trim` lines: the template pins the SDK fork at 611893f, before 55a2de0. build-kar.sh
   now installs its own SDK at 55a2de0 (same upstream v0.42 release; the platform layer's 2 MiB heap segments, payload
   direct memory, the heap gaps and trim) into $STACK/kar-payload-sdk. KAR_SDK_REVISION overrides it.
+- Run 1797362889 (SDK at 55a2de0): the trim works but finds little to give: 1.40 GB in use of 1.73 GB mapped, so the
+  heap is held, not fragmented. Smoother (the user), 17-45 fps in City Trial. Crashed at 343 s: the replay read
+  0x27cd4f2f00 (a freed granule, not present) with only 1,764 granules covered, most having expired: a stale reference
+  rather than a lag. A vectored handler now covers such a granule with the scratch block when the read faults (reads,
+  page faults, guest reservation, nothing mapped there, never waiting on a lock) and lets the read go on.

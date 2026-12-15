@@ -256,9 +256,34 @@ void quarantine_thread() {
     }
 }
 
+// A read of a granule the quarantine no longer covers (run 1797362889: the replay read 0x27cd4f2f00 at 343 s with 1,764
+// granules covered, most expired, so a stale reference rather than a lag): cover it there and then, and let the read
+// see the scratch block. Only reads, only granules of the guest's reservation nothing has taken, never waiting.
+std::atomic<uint64_t> g_q_late{0};
+LONG CALLBACK late_read(PEXCEPTION_POINTERS p) {
+    const EXCEPTION_RECORD* r = p->ExceptionRecord;
+    if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->NumberParameters < 4) return EXCEPTION_CONTINUE_SEARCH;
+    if (r->ExceptionInformation[0] != 0 || r->ExceptionInformation[2] != 12) return EXCEPTION_CONTINUE_SEARCH;   // reads, page faults
+    const uint64_t g = uint64_t(r->ExceptionInformation[1]) & ~(kGranuleBytes - 1);
+    std::unique_lock lk(g_q_mu, std::try_to_lock);
+    if (!lk.owns_lock() || g_quarantine.count(g) || !nxrt_ps5_scratch_cover_try(g, kGranuleBytes))
+        return EXCEPTION_CONTINUE_SEARCH;
+    const auto now = QClock::now();
+    g_quarantine[g] = now;
+    g_q_order.emplace_back(now, g);
+    const uint64_t n = g_q_late.fetch_add(1) + 1;
+    if (n <= 8 || n % 256 == 0)
+        NXLOG_W(kTag, "late read of %llx (granule freed and uncovered): covered again (%llu so far)",
+                U(r->ExceptionInformation[1]), U(n));
+    return EXCEPTION_CONTINUE_EXECUTION;
+}
+
 void quarantine_add(uint64_t g) {
     static std::once_flag once;
-    std::call_once(once, [] { std::thread(quarantine_thread).detach(); });
+    std::call_once(once, [] {
+        std::thread(quarantine_thread).detach();
+        AddVectoredExceptionHandler(1, &late_read);
+    });
     std::lock_guard lk(g_q_mu);
     if (nxrt_ps5_scratch_cover(g, kGranuleBytes)) {
         const auto now = QClock::now();

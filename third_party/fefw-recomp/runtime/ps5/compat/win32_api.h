@@ -23,6 +23,7 @@ void nxrt_ps5_stack_report(uint64_t* count, uint64_t* committed, uint64_t* max_u
 void nxrt_ps5_heap_mark(const char* what);
 // win32_memory.cpp: cover a just-released granule of the guest window with a shared scratch block, and take it off again.
 bool nxrt_ps5_scratch_cover(uint64_t address, uint64_t size);
+bool nxrt_ps5_scratch_cover_try(uint64_t address, uint64_t size);   // from a fault handler: never waits
 void nxrt_ps5_scratch_uncover(uint64_t address, uint64_t size);
 // ps5_new_profile.cpp: the operator new call sites holding and having allocated the most (memory diagnostics).
 void nxrt_ps5_new_report(int top);
