@@ -304,3 +304,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   the GPU to leave the ring range, so its cost grows faster than the words. The prehash never armed (no CPU write
   tracking). Both out; EARLY_SUBMIT_US=750 to try the other direction. stderr now goes to /app0/user/log/stderr.txt:
   the winsys's "radv/ps5 submissions" line (claim/copy/flush/AGC ms every 10 s) was going to klog.
+- Run 1797368702 (EARLY_SUBMIT_US=750, stderr captured): RADV's own split of vkQueueSubmit, per 10 s in City Trial:
+  ~4,500 AGC submissions, claim ~10 ms, copy ~15 ms, CPU flush ~9 ms, sceAgcDriverSubmitDcb 1.4-2.6 s (the suspend
+  point, on its own thread already, 2-3.7 s). The submit cost is the AGC call, ~0.4 ms each, on the replay thread.
+  tools/ps5/radv/patch_radv.py moves the flush and the AGC call to a FIFO thread in the winsys; build-kar.sh patches
+  PS5_Vulkan's RADV source tree and rebuilds its release tree into $STACK/kar-radv (KAR_ASYNC_AGC=0: unpatched).
+  EARLY_SUBMIT_US back to the default (750 was no better: 37-44 ms City Trial frames).

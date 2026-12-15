@@ -14,7 +14,7 @@
 set -euo pipefail
 build=$1 vulkan=$2 sdk=$3 repo=$4 title_id=$5 title_name=$6
 work="$build/link"
-archive="$vulkan/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
+archive="${RADV_ARCHIVE:-$vulkan/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a}"   # build-kar.sh: the patched one
 tool="$vulkan/build/host/ps5-native-tool"
 native="$vulkan/tooling/native"
 compat="$repo/third_party/fefw-recomp/runtime/ps5/compat"

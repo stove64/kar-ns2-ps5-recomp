@@ -92,6 +92,28 @@ if [[ ! -f $BUILD/libvpx/libvpx.a ]]; then
 fi
 echo "  $BUILD/libvpx/libvpx.a"
 
+# ---- RADV, patched for Kirby --------------------------------------------------------------------------------------------
+# tools/ps5/radv/patch_radv.py on PS5_Vulkan's RADV source tree, then its release build tree rebuilt (one file and the
+# archive: a minute or two, not the hour of a first build) into $STACK/kar-radv. PS5_Vulkan's own install is left as it
+# is; KAR_ASYNC_AGC=0 links that one instead.
+RADV_ARCHIVE="$VULKAN_DIR/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a"
+if [[ ${KAR_ASYNC_AGC:-1} == 1 ]]; then
+    step "RADV with the AGC submission on its own thread"
+    radv_src="$VULKAN_DIR/.deps/work/radv-src" radv_build="$VULKAN_DIR/.deps/work/radv-build-ps5-release"
+    if [[ -f $radv_build/build.ninja && -d $radv_src/src/amd/vulkan/winsys/ps5 ]]; then
+        python3 "$REPO/tools/ps5/radv/patch_radv.py" "$radv_src"
+        PATH="$VULKAN_DIR/.deps/work/radv-clc-bin:$PATH" ninja -C "$radv_build" src/amd/vulkan/libvulkan_radeon.a \
+            > "$BUILD/kar-radv.log" 2>&1 || { grep -E "error|FAILED" "$BUILD/kar-radv.log" | head -20 >&2; exit 1; }
+        mkdir -p "$STACK/kar-radv"
+        cp "$radv_build/src/amd/vulkan/libvulkan_radeon.a" "$STACK/kar-radv/libvulkan_radeon.ps5.a"
+        RADV_ARCHIVE="$STACK/kar-radv/libvulkan_radeon.ps5.a"
+        echo "  $RADV_ARCHIVE"
+    else
+        echo "  no RADV build tree at $radv_build: PS5_Vulkan's archive, unpatched"
+    fi
+fi
+export RADV_ARCHIVE
+
 # ---- n2den ------------------------------------------------------------------------------------------------------------
 # n2den's NVN-HLE, the renderer Kirby uses on PC (tools/ps5/n2den): its source from the kar-ns2-recomp release, patched for
 # the console, and the libraries it needs; built as static libraries that link.sh puts into the title.
