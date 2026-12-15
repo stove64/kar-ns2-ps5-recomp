@@ -207,3 +207,6 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - The operator new profiler broke the start (run 1797302131: a protection fault on the main thread at 2.2 s, in host
   code reached from the guest's boot, with "RXNREBIF" in rcx): something hands operator new's blocks to the malloc
   family or the other way round, and the 16-byte header shifted them. It is out again.
+  A second version keeps the blocks exactly as malloc returns them: per call site, the live bytes of large blocks
+  (64 KiB and more, a side table operator delete consults only for blocks the heap says are that large) and the bytes
+  allocated since start; memguard logs both lists every 30 s.
