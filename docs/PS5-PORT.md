@@ -290,3 +290,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   What the log did show: the guest blocks in SyncWait about once a frame, 15-30 ms (up to 128 ms), for a fence whose
   submission the replay had already made (one more after it), with ~2 submissions still to complete: the game waits
   on the GPU's completion, not the other way round. Race 37-40 fps (60 in run 1797314497), City Trial 22-30.
+- Run 1797365854 (same race, then City Trial; stats on): race ~35-40 fps, City Trial ~26-30. GPU busy only 12-17 ms
+  per present, 40-55% of wall time: not GPU-bound. Frame stats per 600 presents (City Trial): replay_exec ~19 ms,
+  queue_submit ~6 ms (4 submissions a frame, ~1.5 ms each), present_blit ~5 ms, coherency ~1.7 ms per frame: the
+  single replay thread is busy ~31 ms a frame, the whole frame. EDEN_NVN_REPLAY_PHASES=1 next, to split replay_exec.
