@@ -298,3 +298,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   image needs-contents decisions 5.5, of which coherency detection 4.9 in 1,527 checks; descriptors 1.6; pool plan 0.8),
   submit 6.2 ms in 8 vkQueueSubmit calls (4 early pieces). GPU busy 10 ms a frame, idle 15.8 ms between command
   buffers. Next: EDEN_NX2_NVN_EARLY_SUBMIT_US=0 and EDEN_NVN_TEX_PREHASH=1 (launch.env only).
+- Run 1797367381 (EARLY_SUBMIT_US=0, TEX_PREHASH=1): worse in the numbers (City Trial frames 43-49 ms mean, were
+  33-38), though the user found the race and stadium smoother. One submission a frame: vkQueueSubmit 12-17 ms a frame
+  in 4 calls (was 6.2 in 8): the PS5 winsys copies every word into its ring, CLFLUSHOPTs it, and a claim can wait for
+  the GPU to leave the ring range, so its cost grows faster than the words. The prehash never armed (no CPU write
+  tracking). Both out; EARLY_SUBMIT_US=750 to try the other direction. stderr now goes to /app0/user/log/stderr.txt:
+  the winsys's "radv/ps5 submissions" line (claim/copy/flush/AGC ms every 10 s) was going to klog.

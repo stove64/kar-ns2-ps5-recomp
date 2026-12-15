@@ -10,6 +10,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <xmmintrin.h>
 
@@ -116,7 +117,19 @@ __attribute__((constructor(101))) void early_renderer_env() {
 }  // namespace
 
 int main(int, char**) {
-    if (!log_to_pc()) ps5_klog_capture_stderr("[KAR] ");
+    // Standard error (RADV's winsys reports, "radv/ps5 submissions: ..." every 10 s, and anything else written there)
+    // goes to /app0/user/log/stderr.txt beside n2den's log, where it can be copied off; klog when the file cannot be made.
+    // The stream is moved, not descriptor 2 (the console refuses dup2).
+    if (!log_to_pc()) {
+        mkdir("/app0/user", 0777);
+        mkdir("/app0/user/log", 0777);
+        if (FILE* f = std::fopen("/app0/user/log/stderr.txt", "w")) {
+            setvbuf(f, nullptr, _IOLBF, 0);
+            stderr = f;
+        } else {
+            ps5_klog_capture_stderr("[KAR] ");
+        }
+    }
     std::fprintf(stderr, "[KAR] Kirby Air Riders on the PS5: starting (splash %d)\n", sceSystemServiceHideSplashScreen());
     // The title starts with flush-to-zero and denormals-are-zero; the game's code expects IEEE arithmetic.
     _mm_setcsr(0x1F80);
