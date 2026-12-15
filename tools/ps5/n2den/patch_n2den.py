@@ -13,6 +13,59 @@ from pathlib import Path
 
 MARK = "kar-ns2-ps5-recomp"
 
+HELPERS = r"""
+// kar-ns2-ps5-recomp: the SPIR-V of the cached shaders whose pipelines wait for their first use (lazy pipelines) is
+// held zstd-compressed and unpacked when the pipeline is built. On the console every word of it is direct memory
+// shared with the game: 358 MB of decoded SPIR-V in 1,491 blocks sat in the deferred records in a race.
+namespace {
+void PackArtifact(StageArtifact& a,
+                  std::unordered_map<const Disk::ShaderRecord*, StageArtifact>& done) {
+    if (!a.record || a.record->spirv.empty() || a.packed_spirv) {
+        return;
+    }
+    const Disk::ShaderRecord* const original = a.record.get();
+    if (const auto it = done.find(original); it != done.end()) {
+        a.record = it->second.record;
+        a.packed_spirv = it->second.packed_spirv;
+        a.packed_words = it->second.packed_words;
+        return;
+    }
+    const std::vector<u32>& words = original->spirv;
+    auto packed = std::make_shared<const std::vector<u8>>(Common::Compression::CompressDataZSTD(
+        reinterpret_cast<const u8*>(words.data()), words.size() * sizeof(u32), 1));
+    auto copy = std::make_shared<Disk::ShaderRecord>();
+    *copy = *original;
+    std::vector<u32>{}.swap(copy->spirv);
+    StageArtifact packed_artifact;
+    packed_artifact.record = copy;
+    packed_artifact.packed_spirv = packed;
+    packed_artifact.packed_words = static_cast<u32>(words.size());
+    done.emplace(original, packed_artifact);
+    a.record = std::move(copy);
+    a.packed_spirv = std::move(packed);
+    a.packed_words = packed_artifact.packed_words;
+}
+
+void UnpackArtifact(StageArtifact& a) {
+    if (!a.packed_spirv) {
+        return;
+    }
+    auto copy = std::make_shared<Disk::ShaderRecord>(*a.record);
+    copy->spirv.resize(a.packed_words);
+    const std::span<u8> output{reinterpret_cast<u8*>(copy->spirv.data()),
+                               size_t{a.packed_words} * sizeof(u32)};
+    if (Common::Compression::DecompressDataZSTD(*a.packed_spirv, output) != output.size()) {
+        LOG_ERROR(Render_Vulkan, "[nvn] packed SPIR-V of program {:016x} did not unpack",
+                  copy->program_hash);
+        copy->spirv.clear();
+    }
+    a.record = std::move(copy);
+    a.packed_spirv.reset();
+    a.packed_words = 0;
+}
+} // Anonymous namespace
+"""
+
 # (file, old text, new text). New text always contains MARK.
 CHANGES = [
     # 1. A window-system type for the console's display plane.
@@ -110,6 +163,40 @@ CHANGES = [
      "#else\n        if (eden_path.empty()) {  // kar-ns2-ps5-recomp: a host-given folder wins, as on Windows\n"
      "            eden_path = GetCurrentDir() / PORTABLE_DIR;\n        }\n"
      "        if (!Exists(eden_path) || !IsDir(eden_path)) {"),
+
+    # 8. The deferred (lazy) pipelines' cached SPIR-V is held compressed until the pipeline is built.
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_impl.h",
+     "struct StageArtifact {\n    std::shared_ptr<const Disk::ShaderRecord> record;\n    std::shared_ptr<const std::vector<u32>> constants;\n};",
+     "struct StageArtifact {\n    std::shared_ptr<const Disk::ShaderRecord> record;\n    std::shared_ptr<const std::vector<u32>> constants;\n"
+     "    std::shared_ptr<const std::vector<u8>> packed_spirv; ///< kar-ns2-ps5-recomp: zstd SPIR-V while deferred\n"
+     "    u32 packed_words{};\n};"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_cache_disk.cpp",
+     "#include \"video_core/renderer_vulkan/nvn/nvn_pipeline_impl.h\"\n\nnamespace Vulkan::Nvn {\n",
+     "#include \"video_core/renderer_vulkan/nvn/nvn_pipeline_impl.h\"\n#include \"common/zstd_compression.h\"\n\n"
+     "namespace Vulkan::Nvn {\n" + HELPERS),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_cache_disk.cpp",
+     "        if (preload_reporting.exchange(false)) {",
+     "        { // kar-ns2-ps5-recomp: what waits for its first use keeps its SPIR-V packed\n"
+     "            std::unordered_map<const Disk::ShaderRecord*, StageArtifact> packed;\n"
+     "            std::scoped_lock lock{pipeline_mutex};\n"
+     "            for (auto& [key, entries] : deferred_compute) {\n"
+     "                for (DeferredCompute& entry : entries) {\n                    PackArtifact(entry.artifact, packed);\n                }\n            }\n"
+     "            for (auto& [key, entries] : deferred_graphics) {\n"
+     "                for (DeferredGraphics& entry : entries) {\n"
+     "                    for (StageArtifact& artifact : entry.artifacts) {\n                        PackArtifact(artifact, packed);\n                    }\n"
+     "                }\n            }\n"
+     "            LOG_INFO(Render_Vulkan, \"[nvn] deferred pipelines: SPIR-V of {} shaders held packed\", packed.size());\n"
+     "        }\n"
+     "        if (preload_reporting.exchange(false)) {"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_cache_disk.cpp",
+     "    for (DeferredGraphics& entry : entries) {\n        QueueGraphicsBuild(key, std::move(entry.artifacts), entry.record, false);",
+     "    for (DeferredGraphics& entry : entries) {\n"
+     "        for (StageArtifact& artifact : entry.artifacts) {  // kar-ns2-ps5-recomp\n            UnpackArtifact(artifact);\n        }\n"
+     "        QueueGraphicsBuild(key, std::move(entry.artifacts), entry.record, false);"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_cache_disk.cpp",
+     "    for (DeferredCompute& entry : entries) {\n        QueueComputeBuild(key, std::move(entry.artifact), entry.layout, false);",
+     "    for (DeferredCompute& entry : entries) {\n        UnpackArtifact(entry.artifact);  // kar-ns2-ps5-recomp\n"
+     "        QueueComputeBuild(key, std::move(entry.artifact), entry.layout, false);"),
 ]
 
 

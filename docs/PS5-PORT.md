@@ -210,3 +210,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   A second version keeps the blocks exactly as malloc returns them: per call site, the live bytes of large blocks
   (64 KiB and more, a side table operator delete consults only for blocks the heap says are that large) and the bytes
   allocated since start; memguard logs both lists every 30 s.
+- Run 1797302654 (the profile, symbolized): of the 2.41 GB heap, operator new's large blocks held 678 MB: 358 MB of
+  SPIR-V decoded from the pipeline cache file (`vector<u32>::resize` in nvn_pipeline_disk.cpp's record decoder,
+  1,491 blocks) held by the lazy pipelines that wait for their first use, 122 MB more `vector<u32>` (an insert of a
+  range), 59 + 19 MB of shader IR pools (`ObjectPool<Inst/Block>`), 35 MB of recorder programs, 32 MB of the
+  runtime's dispatch table. Churn: 27.8 GB through `ObjectPool<Block>` chunk vectors and 5.2 GB of `vector<u64>`
+  appends in 300 s. Patch 8 keeps the deferred SPIR-V zstd-packed (level 1) until the pipeline is built.
