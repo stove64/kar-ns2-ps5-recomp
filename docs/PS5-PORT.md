@@ -294,3 +294,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   per present, 40-55% of wall time: not GPU-bound. Frame stats per 600 presents (City Trial): replay_exec ~19 ms,
   queue_submit ~6 ms (4 submissions a frame, ~1.5 ms each), present_blit ~5 ms, coherency ~1.7 ms per frame: the
   single replay thread is busy ~31 ms a frame, the whole frame. EDEN_NVN_REPLAY_PHASES=1 next, to split replay_exec.
+- Run 1797366617 (replay phases, City Trial, per frame): record 13.5 ms (draws 5.4 for 341, dispatches 6.8 for 57;
+  image needs-contents decisions 5.5, of which coherency detection 4.9 in 1,527 checks; descriptors 1.6; pool plan 0.8),
+  submit 6.2 ms in 8 vkQueueSubmit calls (4 early pieces). GPU busy 10 ms a frame, idle 15.8 ms between command
+  buffers. Next: EDEN_NX2_NVN_EARLY_SUBMIT_US=0 and EDEN_NVN_TEX_PREHASH=1 (launch.env only).
