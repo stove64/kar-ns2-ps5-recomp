@@ -187,3 +187,11 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   storage cache 0.5 GB, 1,703 compute pipelines; gone loading a second race (free run 0.09 GB). The malloc heap was
   already 0.94 GB 10 s in, with 60 pipelines built: `memory: mark ...` lines now log it at memory init, around n2den's
   Start, at its pipeline preload and at frames 1, 600 and 3600.
+- Run 1797299893 (memory marks): malloc 16 MB at memory init, 128 MB before n2den's Start, 264 MB after it, 1,040 MB
+  once n2den's pipeline preload completed (+776 MB: ~1,500 pipelines of the state list built before the first frame),
+  1,664 MB at frame 600, 1,936 MB at frame 3600. The guest's pages fill their 64 KiB granules (4.70 GB in 4.71 GB). On
+  disk: n2den's shader store 452 MB, RADV's cache 368 MB. It died at 254 s loading a second race, not out of memory
+  (0.37 GB free): n2den's replay hashed a texture's guest bytes (`HashGuestBytes` from `UploadStorage`) at 0x26df200000
+  after the guest had unmapped that granule. Run 1797300230 (map 2, then map 1): no crash, but textures missing on the
+  second map: 108 `descriptor pool creation failed: VK_ERROR_OUT_OF_...` with the free run at 0.04 GB.
+  `EDEN_NX2_NVN_STATE_LIST=0` now.
