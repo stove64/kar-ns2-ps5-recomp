@@ -13,6 +13,39 @@ from pathlib import Path
 
 MARK = "kar-ns2-ps5-recomp"
 
+SHADERCODE = r"""std::span<const u32> Detail::ShaderCode(const Disk::ShaderRecord& record) {
+    // kar-ns2-ps5-recomp: a record read from the pipeline cache file keeps its SPIR-V as the file stores it (zstd) and
+    // is unpacked here, into a per-thread cache of the last few records a pipeline build asked for (a build asks for
+    // each stage's code more than once and keeps the span until the module is made).
+    if (record.spirv.empty() && !record.spirv_packed.empty()) {
+        struct Unpacked {
+            const Disk::ShaderRecord* record{};
+            u64 program_hash{};
+            u32 stage{};
+            std::vector<u32> code;
+        };
+        thread_local std::array<Unpacked, 16> unpacked;
+        thread_local size_t next = 0;
+        for (const Unpacked& u : unpacked) {
+            if (u.record == &record && u.program_hash == record.program_hash && u.stage == record.stage &&
+                u.code.size() == record.spirv_packed_words) {
+                return u.code;
+            }
+        }
+        Unpacked& slot = unpacked[next++ % unpacked.size()];
+        slot.record = &record;
+        slot.program_hash = record.program_hash;
+        slot.stage = record.stage;
+        slot.code.resize(record.spirv_packed_words);
+        const std::span<u8> output{reinterpret_cast<u8*>(slot.code.data()), slot.code.size() * sizeof(u32)};
+        if (Common::Compression::DecompressDataZSTD(record.spirv_packed, output) != output.size()) {
+            LOG_ERROR(Render_Vulkan, "[nvn] cached SPIR-V of program {:016x} stage {} did not unpack",
+                      record.program_hash, record.stage);
+            slot.code.clear();
+        }
+        return slot.code;
+    }"""
+
 HELPERS = r"""
 // kar-ns2-ps5-recomp: the SPIR-V of the cached shaders whose pipelines wait for their first use (lazy pipelines) is
 // held zstd-compressed and unpacked when the pipeline is built. On the console every word of it is direct memory
@@ -197,6 +230,38 @@ CHANGES = [
      "    for (DeferredCompute& entry : entries) {\n        QueueComputeBuild(key, std::move(entry.artifact), entry.layout, false);",
      "    for (DeferredCompute& entry : entries) {\n        UnpackArtifact(entry.artifact);  // kar-ns2-ps5-recomp\n"
      "        QueueComputeBuild(key, std::move(entry.artifact), entry.layout, false);"),
+
+    # 9. Records read from the pipeline cache file keep their SPIR-V zstd-compressed, as the file has it, and are
+    #    unpacked when a module is made (Detail::ShaderCode). The decoded file held 1.7 GB at the preload's peak.
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_disk.h",
+     "    std::vector<u32> program_constants;\n    std::vector<u32> spirv;\n",
+     "    std::vector<u32> program_constants;\n    std::vector<u32> spirv;\n"
+     "    /// kar-ns2-ps5-recomp: from the cache file, the SPIR-V still compressed (zstd) and its word count; `spirv` empty.\n"
+     "    std::vector<u8> spirv_packed;\n    u32 spirv_packed_words{};\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_disk.cpp",
+     "    out.spirv.resize(spirv_words);\n    const std::span<u8> output{reinterpret_cast<u8*>(out.spirv.data()),\n"
+     "                               size_t{spirv_words} * sizeof(u32)};\n"
+     "    if (Common::Compression::DecompressDataZSTD(compressed, output) != output.size() ||\n"
+     "        out.spirv[0] != SPIRV_MAGIC) {\n        return false;\n    }\n",
+     "    // kar-ns2-ps5-recomp: kept compressed; Detail::ShaderCode unpacks it for the module.\n"
+     "    out.spirv_packed.assign(compressed.begin(), compressed.end());\n    out.spirv_packed_words = spirv_words;\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_disk.cpp",
+     "    w.Words(record.program_constants);\n    const std::vector<u8> compressed = Common::Compression::CompressDataZSTDDefault(\n"
+     "        reinterpret_cast<const u8*>(record.spirv.data()), record.spirv.size() * sizeof(u32));\n"
+     "    w.U32(static_cast<u32>(record.spirv.size()));\n",
+     "    w.Words(record.program_constants);\n"
+     "    // kar-ns2-ps5-recomp: a record read from the file is written back as it was read.\n"
+     "    const bool packed = record.spirv.empty() && !record.spirv_packed.empty();\n"
+     "    const std::vector<u8> compressed = packed ? record.spirv_packed : Common::Compression::CompressDataZSTDDefault(\n"
+     "        reinterpret_cast<const u8*>(record.spirv.data()), record.spirv.size() * sizeof(u32));\n"
+     "    w.U32(packed ? record.spirv_packed_words : static_cast<u32>(record.spirv.size()));\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_vk.cpp",
+     "#include \"video_core/renderer_vulkan/nvn/nvn_texture_pool_layout.h\"\n",
+     "#include \"video_core/renderer_vulkan/nvn/nvn_texture_pool_layout.h\"\n"
+     "#include \"common/zstd_compression.h\"  // kar-ns2-ps5-recomp: Detail::ShaderCode unpacks cached SPIR-V\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_vk.cpp",
+     "std::span<const u32> Detail::ShaderCode(const Disk::ShaderRecord& record) {",
+     SHADERCODE),
 ]
 
 

@@ -222,3 +222,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   console ran out after 7 minutes in the menus (the guest's svcBreak 0xce01 at 448 s). Two 146.5 MB blocks belonged to
   `WriteVkCache`: n2den copies RADV's whole VkPipelineCache twice to write it, and the console writes at ~2 MiB/s.
   Now `EDEN_NX2_NVN_STATE_LIST=0` and `use_vulkan_driver_pipeline_cache=false` (RADV's disk cache keeps the shaders).
+- Run 1797305948 (list off, no VkPipelineCache): the previous session had written every list-built pipeline into
+  n2den's cache file (5,602 shaders, 2,313 graphics, 2,366 compute records); patch 8 packed them all, but only after
+  the preload had decoded the whole file: the malloc heap was at 2.1 GB by the first frame (+1.7 GB in the preload) and
+  never shrank (a heap keeps its segments). Out of memory 6 s into a race at 172 s. Patch 9 keeps the file's records
+  compressed from the start. The bloated cache files should go: delete `user/cache/shader/**/nvn_pipelines.*.bin` and
+  `nvn_state_list.*.bin` (they fill again with what is played).

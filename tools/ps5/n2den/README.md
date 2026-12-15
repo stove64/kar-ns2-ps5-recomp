@@ -32,6 +32,9 @@ own smoke test runs before anything goes to the console. docs/PS5-PORT.md, stage
    settings or pipeline cache on the console).
 8. `nvn_pipeline_impl.h`, `nvn_pipeline_cache_disk.cpp`: the cached SPIR-V of pipelines that wait for their first use
    (lazy pipelines) is held zstd-compressed and unpacked when the pipeline is built (358 MB of it in a race).
+9. `nvn_pipeline_disk.{h,cpp}`, `nvn_pipeline_vk.cpp`: records read from the pipeline cache file keep their SPIR-V
+   compressed as the file stores it; `Detail::ShaderCode` unpacks it (a per-thread cache of the last 16) when a module
+   is made. The preload's peak was 1.7 GB of decoded records with a 5,602-shader file.
 
 Every change carries the comment `kar-ns2-ps5-recomp`.
 
