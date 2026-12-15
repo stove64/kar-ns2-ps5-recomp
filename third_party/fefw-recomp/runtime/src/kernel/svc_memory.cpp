@@ -948,6 +948,10 @@ void unmap_physical_memory(::Ctx* c) {
         it->second = static_cast<uint16_t>(it->second & ~drop);
         g_phys_pages -= static_cast<uint64_t>(std::popcount(drop));
         if (it->second == 0) {
+            // The map says free before the host lets the pages go (kar-ns2-ps5-recomp): the renderer's readers check it
+            // (QueryMapped, cached per vm_generation) and on the console a reader that checked just before the release read
+            // a granule that was gone (run 1797299893: n2den's HashGuestBytes).
+            mem::vm_set(g, kGranule, mem::kMemFree, 0);   // the granule's other pages were free already
             if (const uint64_t rb = run_of(g)) {
                 // part of a run: decommit; the reservation goes with the run's last granule
                 VirtualFree(reinterpret_cast<void*>(g), static_cast<SIZE_T>(kGranule), MEM_DECOMMIT);
@@ -964,14 +968,13 @@ void unmap_physical_memory(::Ctx* c) {
             } else {
                 VirtualFree(reinterpret_cast<void*>(g), 0, MEM_RELEASE);
             }
-            mem::vm_set(g, kGranule, mem::kMemFree, 0);   // the granule's other pages were free already
             g_phys.erase(it);
             continue;
         }
         for (uint64_t i = 0; i < kGranulePages; ++i)
             if (drop & (1u << i)) {
+                mem::vm_set(g + i * mem::kPage, mem::kPage, mem::kMemFree, 0);   // first, as above
                 VirtualFree(reinterpret_cast<void*>(g + i * mem::kPage), static_cast<SIZE_T>(mem::kPage), MEM_DECOMMIT);
-                mem::vm_set(g + i * mem::kPage, mem::kPage, mem::kMemFree, 0);
             }
     }
     NXLOG_D(kTag, "UnmapPhysicalMemory(addr %llx, size %llx)", U(addr), U(size));

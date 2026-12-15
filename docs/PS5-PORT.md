@@ -200,3 +200,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   operator new/delete, counts live bytes per call site (a 16-byte header per block) and memguard logs the 25 largest
   sites every 30 s (`new ... MB in ... blocks at eboot.bin+0x...`, for symbolize.sh). C malloc (RADV, Mesa) is the
   heap's total minus operator new's. A diagnostic, to come out again.
+- UnmapPhysicalMemory now marks the pages free in the runtime's memory map (which bumps the generation n2den's
+  QueryMapped cache follows) before the host releases them, not after: the window in which n2den could still find a
+  released granule mapped (run 1797299893's HashGuestBytes crash) is narrower. It is not closed: a reader that checked
+  earlier can still read late.
