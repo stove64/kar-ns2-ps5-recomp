@@ -285,6 +285,11 @@ void OverlayRecord(void* user, const N2denNvnhle::OverlayDevice& d, const N2denN
     const uint64_t presented = g_presented.fetch_add(1, std::memory_order_relaxed) + 1;
 #ifdef NXRT_PS5
     CaptureGpuIdle(d);
+    if (presented == 1 || presented == 600 || presented == 3600) {
+        char what[32];
+        std::snprintf(what, sizeof what, "frame %llu", static_cast<unsigned long long>(presented));
+        nxrt_ps5_heap_mark(what);
+    }
     // The console has no window title or splash to show the rate on: the log says it every 10 s (and at the first frame).
     {
         static auto last = std::chrono::steady_clock::now();
@@ -346,6 +351,9 @@ int g_last_tenth = -1;
 void OnProgress(void*, int stage, size_t value, size_t total) {
     if (stage == 2) {
         NXLOG_I(kTag, "pipelines: preload complete");
+#ifdef NXRT_PS5
+        nxrt_ps5_heap_mark("n2den pipeline preload complete");
+#endif
         return;
     }
     if (stage != 5 || total == 0) return;
@@ -729,7 +737,14 @@ bool start(const StartDesc& desc, std::string* error) {
     splash::g_owner = static_cast<HWND>(desc.native_window);
     N2denNvnhle::SetLoadProgress(&splash::OnProgress, nullptr);
     splash::OpenIfFirstStart(data_dir, desc.program_id);
+#ifdef NXRT_PS5
+    nxrt_ps5_heap_mark("before n2den Start");
+    const bool n2den_started = N2denNvnhle::Start(info, &err);
+    nxrt_ps5_heap_mark("after n2den Start");
+    if (!n2den_started) {
+#else
     if (!N2denNvnhle::Start(info, &err)) {
+#endif
         splash::Close();
         NXLOG_E(kTag, "n2den NVN-HLE failed to start: %s", err.c_str());
         if (error) *error = err;

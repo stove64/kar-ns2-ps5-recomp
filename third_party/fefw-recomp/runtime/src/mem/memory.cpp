@@ -386,6 +386,7 @@ bool init(const Config& cfg) {
                                        : chosen >= kRadvRegion                                   ? 0
                                                                                                  : kAliasSize;
             held = hold_size && nxrt_ps5_hold_free_range(chosen, hold_size);
+            nxrt_ps5_heap_mark("memory init");
             nxrt_ps5_watch_start();   // kar-ns2-ps5-recomp diagnostic: what overwrites the address-region list (PS5-PORT.md)
             if (held) NXLOG_I(kTag, "init: alias window %llx (+%llx), %llx of it held against the console's allocations",
                               static_cast<unsigned long long>(chosen), static_cast<unsigned long long>(kAliasSize),

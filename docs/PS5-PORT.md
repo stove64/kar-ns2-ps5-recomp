@@ -183,3 +183,7 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   the first frame) and kept every pipeline; n2den's own note puts that at ~1 MiB of driver memory each, ~4 GiB for
   Kirby's ~5,300. The malloc heap stood at 1.25 GB 10 s after start. Both are off now: compute pipelines at first
   dispatch.
+- Run 1797298893 (compute at first dispatch): a whole race at 16-56 fps (mostly 25-40); malloc heap 2.0 GB (was 2.5),
+  storage cache 0.5 GB, 1,703 compute pipelines; gone loading a second race (free run 0.09 GB). The malloc heap was
+  already 0.94 GB 10 s in, with 60 pipelines built: `memory: mark ...` lines now log it at memory init, around n2den's
+  Start, at its pipeline preload and at frames 1, 600 and 3600.

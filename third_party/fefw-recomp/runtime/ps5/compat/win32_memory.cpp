@@ -788,3 +788,14 @@ void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks)
 #else
 void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks) { *mapped = *peak = *fallbacks = 0; }
 #endif
+
+// kar-ns2-ps5-recomp: where at start the malloc heap and the compat layer's direct memory grow (memory diagnostics).
+void nxrt_ps5_heap_mark(const char* what) {
+    static std::atomic<uint64_t> last_heap{0}, last_direct{0};
+    uint64_t mapped = 0, peak = 0, fallbacks = 0;
+    nxrt_ps5_heap_report(&mapped, &peak, &fallbacks);
+    const uint64_t direct = g_direct_bytes.load(std::memory_order_relaxed);
+    const uint64_t h0 = last_heap.exchange(mapped), d0 = last_direct.exchange(direct);
+    NXLOG_I("memory", "mark %s: malloc heap %.0f MB (%+.0f), runtime direct %.0f MB (%+.0f)", what, mapped / 1048576.0,
+            (double(mapped) - double(h0)) / 1048576.0, direct / 1048576.0, (double(direct) - double(d0)) / 1048576.0);
+}
