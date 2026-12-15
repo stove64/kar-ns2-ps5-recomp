@@ -24,7 +24,7 @@ int32_t sceKernelAllocateDirectMemory(int64_t, int64_t, size_t len, size_t align
   *out = g_next; g_live[g_next] = len; g_next += len; return 0; }
 int32_t sceKernelReleaseDirectMemory(int64_t start, size_t len) { std::lock_guard l(g_mu); init(); fallocate(g_fd, 3 /*PUNCH|KEEP*/, start, len); return 0; }
 int32_t sceKernelMapDirectMemory(void** addr, size_t len, int prot, int flags, int64_t phys, size_t) {
-  init(); int f = MAP_SHARED; if (flags & 0x10) f |= MAP_FIXED_NOREPLACE;
+  init(); int f = MAP_SHARED; if (flags & 0x10) f |= (flags & 0x80) ? MAP_FIXED_NOREPLACE : MAP_FIXED;
   void* p = mmap(*addr, len, prot_of(prot), f, g_fd, phys); if (p == MAP_FAILED) return int32_t(0x8002000c);
   *addr = p; return 0; }
 int32_t sceKernelMprotect(const void* a, size_t len, int prot) { return mprotect((void*)a, len, prot_of(prot)) ? -1 : 0; }

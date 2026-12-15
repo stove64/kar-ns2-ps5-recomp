@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <map>
+#include <chrono>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -181,6 +182,8 @@ std::condition_variable g_rel_cv, g_rel_done_cv;
 std::vector<uint64_t> g_rel_queue;   // granule bases to release
 bool g_rel_busy = false;             // the thread holds a batch taken off the queue
 
+void quarantine_add(uint64_t g);   // below: a released granule is covered for a moment (PS5)
+
 void release_thread() {
     std::vector<uint64_t> batch;
     for (;;) {
@@ -192,9 +195,12 @@ void release_thread() {
             batch.swap(g_rel_queue);
             g_rel_busy = true;
         }
-        for (uint64_t g : batch)
+        for (uint64_t g : batch) {
             if (!VirtualFree(reinterpret_cast<void*>(g), 0, MEM_RELEASE))
                 NXLOG_E(kTag, "UnmapPhysicalMemory: releasing %llx failed, error %lu", U(g), static_cast<unsigned long>(GetLastError()));
+            else
+                quarantine_add(g);
+        }
         batch.clear();
     }
 }
@@ -213,12 +219,64 @@ void release_wait() {
     g_rel_done_cv.wait(lk, [] { return g_rel_queue.empty() && !g_rel_busy; });
 }
 
+#if defined(NXRT_PS5)
+// kar-ns2-ps5-recomp: a granule the guest gave back stays covered by a shared scratch block for kQuarantine before its
+// addresses are free again (compat nxrt_ps5_scratch_cover): the renderer replays behind the guest and still read pages
+// of textures the guest had freed (n2den's HashGuestBytes: runs 1797299893, 1797309725). A map of a covered granule takes
+// the cover off first.
+constexpr auto kQuarantine = std::chrono::milliseconds(1500);
+constexpr uint64_t kGranuleBytes = mem::kAllocGranularity;
+std::mutex g_q_mu;
+std::map<uint64_t, std::chrono::steady_clock::time_point> g_quarantine;   // granule base -> covered since
+std::atomic<uint64_t> g_q_covered{0}, g_q_taken{0};
+
+void quarantine_thread() {
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        const auto now = std::chrono::steady_clock::now();
+        std::lock_guard lk(g_q_mu);
+        for (auto it = g_quarantine.begin(); it != g_quarantine.end();) {
+            if (now - it->second < kQuarantine) { ++it; continue; }
+            nxrt_ps5_scratch_uncover(it->first, kGranuleBytes);
+            it = g_quarantine.erase(it);
+        }
+    }
+}
+
+void quarantine_add(uint64_t g) {
+    static std::once_flag once;
+    std::call_once(once, [] { std::thread(quarantine_thread).detach(); });
+    std::lock_guard lk(g_q_mu);
+    if (nxrt_ps5_scratch_cover(g, kGranuleBytes)) {
+        g_quarantine[g] = std::chrono::steady_clock::now();
+        const uint64_t n = g_q_covered.fetch_add(1) + 1;
+        if (n == 1 || n % 4096 == 0)
+            NXLOG_I(kTag, "freed granules covered for a moment: %llu so far (%llu taken back early by a new map)", U(n), U(g_q_taken.load()));
+    }
+}
+
+// Every covered granule in [lo, hi) is uncovered now (a new mapping wants it).
+void quarantine_take(uint64_t lo, uint64_t hi) {
+    std::lock_guard lk(g_q_mu);
+    if (g_quarantine.empty()) return;
+    for (auto it = g_quarantine.lower_bound(lo & ~(kGranuleBytes - 1)); it != g_quarantine.end() && it->first < hi;) {
+        nxrt_ps5_scratch_uncover(it->first, kGranuleBytes);
+        it = g_quarantine.erase(it);
+        g_q_taken.fetch_add(1);
+    }
+}
+#else
+void quarantine_add(uint64_t) {}
+void quarantine_take(uint64_t, uint64_t) {}
+#endif
+
 // Reserves and commits [addr, addr+size) at exactly addr. A host reservation starts on a 64 KiB boundary, so a page-aligned address is
 // served by reserving the enclosing 64 KiB range and committing the pages. False when any of it is taken by something else.
 bool alias_alloc(uint64_t addr, uint64_t size) {
     const uint64_t base = addr & ~(mem::kAllocGranularity - 1);
     const uint64_t end = (addr + size + mem::kAllocGranularity - 1) & ~(mem::kAllocGranularity - 1);
     release_wait();   // a granule unmapped just before may still be reserved
+    quarantine_take(base, end);
     void* p = VirtualAlloc(reinterpret_cast<void*>(base), static_cast<SIZE_T>(end - base), MEM_RESERVE, PAGE_READWRITE);
     if (!p) return false;
     if (reinterpret_cast<uint64_t>(p) != base ||
@@ -784,6 +842,7 @@ void map_physical_memory(::Ctx* c) {
     std::lock_guard lk(g_mu);
     release_wait();   // under g_mu, so no unmap queues more meanwhile: granules unmapped before are free on the host again
     const uint64_t end = addr + size;
+    quarantine_take(addr, end);   // freed granules still covered (PS5) are taken back before anything here reserves them
     if (end < addr || !in_map_region(addr, size)) {
         fail(c, "MapPhysicalMemory (outside the map region)", kernel::kInvalidMemoryState, addr, size, 0);
         return;
@@ -966,7 +1025,7 @@ void unmap_physical_memory(::Ctx* c) {
             } else if (defer) {
                 release_later(g);   // the host reservation goes on the release thread
             } else {
-                VirtualFree(reinterpret_cast<void*>(g), 0, MEM_RELEASE);
+                if (VirtualFree(reinterpret_cast<void*>(g), 0, MEM_RELEASE)) quarantine_add(g);
             }
             g_phys.erase(it);
             continue;

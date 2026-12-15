@@ -132,6 +132,20 @@ int main() {
     CHECK(VirtualAlloc(region, 0x10000, MEM_COMMIT, PAGE_READWRITE) == region);   // the chunk before it is still ours to use
     *(volatile uint64_t*)region = 1;
     CHECK(VirtualFree(region, 0, MEM_RELEASE));
+    // 12. a granule given back is covered by the scratch block for a moment: late reads and writes land, and the granule
+    // can be taken again once it is uncovered.
+    void* g = VirtualAlloc((void*)(kHold + 0xD000000), 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    CHECK(g == (void*)(kHold + 0xD000000));
+    *(volatile uint64_t*)g = 7;
+    CHECK(VirtualFree(g, 0, MEM_RELEASE));
+    CHECK(nxrt_ps5_scratch_cover((uint64_t)g, 0x10000));
+    (void)*(volatile uint64_t*)((char*)g + 0x8000);   // no fault
+    *(volatile uint64_t*)g = 9;                       // no fault
+    nxrt_ps5_scratch_uncover((uint64_t)g, 0x10000);
+    void* again2 = VirtualAlloc(g, 0x10000, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+    CHECK(again2 == g);
+    CHECK(*(volatile uint64_t*)again2 == 0);   // fresh memory reads zero
+    CHECK(VirtualFree(again2, 0, MEM_RELEASE));
   }
   std::printf("%s (%d failed)\n", fails ? "FAILED" : "all passed", fails);
   return fails != 0;

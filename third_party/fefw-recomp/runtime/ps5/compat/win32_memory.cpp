@@ -761,6 +761,52 @@ BOOL GetProcessMemoryInfo(HANDLE, PPROCESS_MEMORY_COUNTERS counters, DWORD size)
     return TRUE;
 }
 
+// kar-ns2-ps5-recomp: scratch cover for guest memory just given back (svc_memory.cpp's quarantine). The renderer reads and
+// the GPU writes guest pages a little after the guest unmapped them (n2den replays behind the guest): a released granule is
+// covered for a moment by one shared 64 KiB block of direct memory, CPU and GPU read-write, so a late read finds bytes and
+// a late write lands nowhere that matters, instead of a page fault (runs 1797299893 and 1797309725: HashGuestBytes).
+// Only inside a hold (the guest's window), only over the hold's reservation.
+namespace {
+int64_t g_scratch = -1;
+}
+bool nxrt_ps5_scratch_cover(uint64_t address, uint64_t size) {
+    std::lock_guard lock(g_mutex);
+    if (address % kChunk || size % kChunk || !held(address, size)) return false;
+    for (uint64_t at = address; at < address + size; at += kChunk)
+        if (region_at(at)) return false;   // taken again already
+    if (g_scratch < 0) {
+        g_scratch = allocate_direct(1);
+        if (g_scratch < 0) return false;
+        void* temp = nullptr;
+        if (sceKernelMapDirectMemory(&temp, kChunk, console_protection(kReadWrite), 0, g_scratch, kChunk) == 0) {
+            std::memset(temp, 0, kChunk);
+            munmap(temp, kChunk);
+        }
+    }
+    munmap(reinterpret_cast<void*>(address), size);   // our own reservation: as map_over does, then never over anything
+    for (uint64_t at = address; at < address + size; at += kChunk) {
+        void* where = reinterpret_cast<void*>(at);
+        if (sceKernelMapDirectMemory(&where, kChunk, console_protection(kReadWrite), PS5_KERNEL_MAP_FIXED | kMapNoOverwrite,
+                                     g_scratch, kChunk) != 0 ||
+            where != reinterpret_cast<void*>(at)) {
+            munmap(reinterpret_cast<void*>(address), size);
+            reserve_exactly(address, size);   // back to the plain reservation
+            return false;
+        }
+    }
+    return true;
+}
+
+void nxrt_ps5_scratch_uncover(uint64_t address, uint64_t size) {
+    std::lock_guard lock(g_mutex);
+    if (!held(address, size)) return;
+    // A path that maps there without the quarantine's knowledge replaced the cover already: never unmap its memory.
+    for (uint64_t at = address; at < address + size; at += kChunk)
+        if (region_at(at)) return;
+    munmap(reinterpret_cast<void*>(address), size);
+    reserve_exactly(address, size);
+}
+
 // kar-ns2-ps5-recomp: what the console's memory looks like (memguard's PS5 line). `ours`: direct memory this file holds;
 // `largest_free`: the largest free run of direct memory left; `flexible_free`: free flexible memory (pthread stacks, libc).
 void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* total, uint64_t* flexible_free) {

@@ -235,3 +235,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   destructor ran. t_keepalive is now a pointer to a heap box (nothing for the exit to destroy). ExitThread also hands
   the CreateThread stack to the reaper and drops the thread's own reference, which only the trampoline's normal return
   did before: every thread that ended through svcExitThread had kept its 2 MiB stack.
+- Run 1797309725 (the TLS fix): menus, a race and more for 281 s, 18-52 fps, 1.1 GB free at the end; died in n2den's
+  HashGuestBytes again (UploadStorage, guest 0x273d800000 unmapped), the replay reading a texture the guest had freed.
+  A released granule of the guest window is now covered for 1.5 s by one shared 64 KiB scratch block of direct memory
+  (CPU and GPU read-write: a late read finds bytes, a late GPU write lands in scratch), then given back to the hold
+  (`nxrt_ps5_scratch_cover`/`_uncover`, svc_memory.cpp's quarantine; host test 12). MapPhysicalMemory and alias_alloc
+  take a covered granule back at once; a cover a mapping already replaced is never unmapped. It costs no memory.
