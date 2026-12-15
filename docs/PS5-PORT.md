@@ -228,3 +228,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   never shrank (a heap keeps its segments). Out of memory 6 s into a race at 172 s. Patch 9 keeps the file's records
   compressed from the start. The bloated cache files should go: delete `user/cache/shader/**/nvn_pipelines.*.bin` and
   `nvn_state_list.*.bin` (they fill again with what is played).
+- Run 1797309152 (patch 9, cache files deleted): the malloc heap 336 MB at the first frame (2,144 MB before), 960 MB at
+  frame 600; 3.7 GB free. Died at 46 s in a guest thread's svcExitThread: ExitThread's pthread_exit ran the C++
+  thread_local destructors (the platform's `run_destructors`), and `t_keepalive`, a thread_local shared_ptr already
+  reset, held the bytes "4 guest-" of another thread's log line: the emulated TLS block had been given back before its
+  destructor ran. t_keepalive is now a pointer to a heap box (nothing for the exit to destroy). ExitThread also hands
+  the CreateThread stack to the reaper and drops the thread's own reference, which only the trampoline's normal return
+  did before: every thread that ended through svcExitThread had kept its 2 MiB stack.

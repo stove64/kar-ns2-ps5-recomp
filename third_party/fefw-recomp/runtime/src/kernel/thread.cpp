@@ -27,7 +27,10 @@ SRWLOCK g_list_lock = SRWLOCK_INIT;
 std::vector<std::shared_ptr<KThread>> g_all;
 std::atomic<uint64_t> g_next_id{0x50};
 thread_local KThread* t_self = nullptr;
-thread_local std::shared_ptr<KThread> t_keepalive;   // released explicitly before ExitThread (which skips destructors)
+// The thread's own reference, released explicitly before ExitThread. A pointer to a heap box, not a shared_ptr in thread-local
+// storage (kar-ns2-ps5-recomp): the console's thread exit runs C++ thread_local destructors after the emulated TLS block may
+// already be reused, and a reset shared_ptr there decremented a count inside another thread's log line (run 1797309152).
+thread_local std::shared_ptr<KThread>* t_keepalive = nullptr;
 
 // Removes its gauge when the file's statics are torn down (declared after g_all, so it goes first).
 struct GaugeHook {
@@ -53,10 +56,8 @@ void finish_current(KThread& t) {
 }
 
 DWORD WINAPI host_thread_main(LPVOID param) {
-    auto* box = static_cast<std::shared_ptr<KThread>*>(param);
-    t_keepalive = std::move(*box);
-    delete box;
-    KThread* t = t_keepalive.get();
+    t_keepalive = static_cast<std::shared_ptr<KThread>*>(param);   // owned from here: deleted when the thread lets go
+    KThread* t = t_keepalive->get();
     t_self = t;
     t->host_tid = GetCurrentThreadId();
     log_set_thread_name(t->name.c_str());
@@ -66,7 +67,8 @@ DWORD WINAPI host_thread_main(LPVOID param) {
     dispatch_call(&t->ctx, t->entry);
     NXLOG_D("thread", "%s returned from its entry function", t->name.c_str());
     finish_current(*t);
-    t_keepalive.reset();
+    delete t_keepalive;
+    t_keepalive = nullptr;
     return 0;
 }
 
@@ -184,7 +186,8 @@ void thread_exit() {
                     static_cast<unsigned long long>(t->entry));
         }
         finish_current(*t);
-        t_keepalive.reset();     // the object may die here: t must not be touched again
+        delete t_keepalive;      // the object may die here: t must not be touched again
+        t_keepalive = nullptr;
     }
     ExitThread(0);
     for (;;) {}

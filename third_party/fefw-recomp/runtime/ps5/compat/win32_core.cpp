@@ -829,6 +829,15 @@ void ExitThread(DWORD code) {
     t->finished = true;
     pthread_cond_broadcast(&t->cond);
     pthread_mutex_unlock(&t->mutex);
+    // What the trampoline does after its start routine returns, which pthread_exit never comes back to: the stack goes to
+    // the reaper (it joins the thread before it frees the stack) and the thread's own reference is let go. Without it
+    // every thread that ended through ExitThread kept its stack and its object (kar-ns2-ps5-recomp).
+    // Only for CreateThread's threads (they carry stack_done); a thread adopted by self() keeps its object.
+    if (std::atomic<bool>* done = t->stack_done) {
+        tl_self = nullptr;
+        release(t);
+        done->store(true, std::memory_order_release);
+    }
     pthread_exit(nullptr);
 }
 
