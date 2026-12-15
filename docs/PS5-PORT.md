@@ -216,3 +216,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   range), 59 + 19 MB of shader IR pools (`ObjectPool<Inst/Block>`), 35 MB of recorder programs, 32 MB of the
   runtime's dispatch table. Churn: 27.8 GB through `ObjectPool<Block>` chunk vectors and 5.2 GB of `vector<u64>`
   appends in 300 s. Patch 8 keeps the deferred SPIR-V zstd-packed (level 1) until the pipeline is built.
+- Run 1797305042 (patch 8): n2den's rebuild changed its translation epoch, so its pipeline cache file started over
+  ("0 shaders held packed"), and the state list alone built all 3,612 recorded pipelines at boot (22 s). 2,643 graphics
+  + 2,422 compute pipelines lived on, RADV's device usage reached 7.7 GB (4.0 GB of it imported guest pools), and the
+  console ran out after 7 minutes in the menus (the guest's svcBreak 0xce01 at 448 s). Two 146.5 MB blocks belonged to
+  `WriteVkCache`: n2den copies RADV's whole VkPipelineCache twice to write it, and the console writes at ~2 MiB/s.
+  Now `EDEN_NX2_NVN_STATE_LIST=0` and `use_vulkan_driver_pipeline_cache=false` (RADV's disk cache keeps the shaders).
