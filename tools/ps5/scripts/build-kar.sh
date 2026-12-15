@@ -29,7 +29,20 @@ APP="$OUT/$TITLE_ID"
 [[ -f $VULKAN_DIR/.deps/native/radv-release/lib/libvulkan_radeon.ps5.a ]] || { echo "run setup first (RADV)" >&2; exit 2; }
 mkdir -p "$BUILD" "$DEPS"
 
-SDK=$(bash "$TEMPLATE_DIR/ps5/tools/setup-sdk.sh")
+# The template pins the SDK fork at 611893f; kar takes 55a2de0, the same upstream release (v0.42) with the platform
+# layer's heap fixes: 2 MiB segments with gaps between them, so empty ones go back, and ps5_heap_trim (City Trial's
+# renderer compiles left the malloc heap at 1.8 GB mapped). Installed beside the template's, the same way it installs its.
+KAR_SDK_REVISION=${KAR_SDK_REVISION:-55a2de04e3364f0a6c8d6c337dc95436cf091ef0}
+SDK="$STACK/kar-payload-sdk"
+if [[ ! -f $SDK/.ps5-sdk-revision || $(<"$SDK/.ps5-sdk-revision") != "$KAR_SDK_REVISION" ]]; then
+    fork="$STACK/PS5_PayloadSDK"
+    git -C "$fork" cat-file -e "$KAR_SDK_REVISION^{commit}" 2>/dev/null || git -C "$fork" fetch -q origin
+    tree=$(mktemp -d)
+    git -C "$fork" archive "$KAR_SDK_REVISION" | tar -x -C "$tree"
+    bash "$tree/platform/tools/setup-sdk.sh" "$SDK" "$KAR_SDK_REVISION" "$STACK/.kar-sdk-cache" >&2
+    rm -rf -- "$tree"
+fi
+[[ -x $SDK/bin/prospero-clang++ && -d $SDK/target/include ]] || { echo "the payload SDK at $SDK is incomplete" >&2; exit 2; }
 export PS5_PAYLOAD_SDK=$SDK PS5_CLANG=${PS5_CLANG:-$(command -v clang)}
 CXX="$SDK/bin/prospero-clang++"
 RECOMP_INCLUDE="$KAR/third_party/nxrecomp/recomp/include"

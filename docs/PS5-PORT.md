@@ -275,3 +275,6 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   back nothing until asked: the SDK fork's commit 55a2de0 (gaps between mappings so empty segments can go,
   `ps5_heap_trim`, `in_use_bytes`) was made for this. memguard now trims every 10 s and logs in use / before / after
   (`PS5_HEAP_TRIM`; an older SDK skips it).
+- Run 1797361081: no `malloc heap trim` lines: the template pins the SDK fork at 611893f, before 55a2de0. build-kar.sh
+  now installs its own SDK at 55a2de0 (same upstream v0.42 release; the platform layer's 2 MiB heap segments, payload
+  direct memory, the heap gaps and trim) into $STACK/kar-payload-sdk. KAR_SDK_REVISION overrides it.
