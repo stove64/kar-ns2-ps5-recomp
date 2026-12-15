@@ -274,6 +274,18 @@ CHANGES = [
      "        const char* v = std::getenv(\"EDEN_NX2_NVN_NETWORK_AT_CREATE\");\n"
      "        return !(v != nullptr && v[0] == '0');\n    }();\n"
      "    if (network_only && !networks_ahead) {\n        return;\n    }"),
+
+    # 11. A lookahead prefetch (PrefetchCompute) of a program whose pipeline the cache file holds deferred (lazy pipelines)
+    #     translated it again from guest code: only GetCompute materialized deferred records. Run 1797313245: 845 such
+    #     compiles, 71 s of translation, with the cached SPIR-V sitting unused. The prefetch now materializes the record
+    #     first; its build is then pending and the prefetch steps aside.
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_cache.cpp",
+     "    key.hash = program.hash;\n    std::shared_ptr<PendingKey> claim;\n    bool created = false;",
+     "    key.hash = program.hash;\n"
+     "    if (lazy_pipelines && workers) { // kar-ns2-ps5-recomp: the cached SPIR-V first (GetCompute does the same)\n"
+     "        ComputeKey record_key = key;\n        record_key.try_switch_hash = 0;\n"
+     "        MaterializeDeferredCompute(record_key);\n    }\n"
+     "    std::shared_ptr<PendingKey> claim;\n    bool created = false;"),
 ]
 
 

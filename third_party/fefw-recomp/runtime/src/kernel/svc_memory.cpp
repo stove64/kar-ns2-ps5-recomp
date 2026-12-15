@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstring>
 #include <functional>
+#include <deque>
 #include <map>
 #include <chrono>
 #include <condition_variable>
@@ -224,22 +225,34 @@ void release_wait() {
 // addresses are free again (compat nxrt_ps5_scratch_cover): the renderer replays behind the guest and still read pages
 // of textures the guest had freed (n2den's HashGuestBytes: runs 1797299893, 1797309725). A map of a covered granule takes
 // the cover off first.
-constexpr auto kQuarantine = std::chrono::milliseconds(3000);   // 1.5 s was not always enough (run 1797310714)
+// 3 s was not always enough either (run 1797313245: a second race picked, the replay behind by more during the load), so a
+// granule stays covered until a map takes it or 30 s pass, with at most kQuarantineMax covered (the oldest go first).
+constexpr auto kQuarantine = std::chrono::milliseconds(30000);
+constexpr size_t kQuarantineMax = 32768;   // 2 GiB of address space, one kernel map entry each
 constexpr uint64_t kGranuleBytes = mem::kAllocGranularity;
 std::mutex g_q_mu;
-std::map<uint64_t, std::chrono::steady_clock::time_point> g_quarantine;   // granule base -> covered since
+using QClock = std::chrono::steady_clock;
+std::map<uint64_t, QClock::time_point> g_quarantine;   // granule base -> covered since
+std::deque<std::pair<QClock::time_point, uint64_t>> g_q_order;   // oldest first; entries a map took are stale (time differs)
 std::atomic<uint64_t> g_q_covered{0}, g_q_taken{0};
+
+void quarantine_expire(QClock::time_point now) {   // g_q_mu held
+    while (!g_q_order.empty()) {
+        const auto [since, g] = g_q_order.front();
+        const auto it = g_quarantine.find(g);
+        if (it == g_quarantine.end() || it->second != since) { g_q_order.pop_front(); continue; }   // taken (or re-covered)
+        if (now - since < kQuarantine && g_quarantine.size() <= kQuarantineMax) break;
+        nxrt_ps5_scratch_uncover(g, kGranuleBytes);
+        g_quarantine.erase(it);
+        g_q_order.pop_front();
+    }
+}
 
 void quarantine_thread() {
     for (;;) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        const auto now = std::chrono::steady_clock::now();
+        std::this_thread::sleep_for(std::chrono::milliseconds(250));
         std::lock_guard lk(g_q_mu);
-        for (auto it = g_quarantine.begin(); it != g_quarantine.end();) {
-            if (now - it->second < kQuarantine) { ++it; continue; }
-            nxrt_ps5_scratch_uncover(it->first, kGranuleBytes);
-            it = g_quarantine.erase(it);
-        }
+        quarantine_expire(QClock::now());
     }
 }
 
@@ -248,10 +261,14 @@ void quarantine_add(uint64_t g) {
     std::call_once(once, [] { std::thread(quarantine_thread).detach(); });
     std::lock_guard lk(g_q_mu);
     if (nxrt_ps5_scratch_cover(g, kGranuleBytes)) {
-        g_quarantine[g] = std::chrono::steady_clock::now();
+        const auto now = QClock::now();
+        g_quarantine[g] = now;
+        g_q_order.emplace_back(now, g);
+        if (g_quarantine.size() > kQuarantineMax) quarantine_expire(now);
         const uint64_t n = g_q_covered.fetch_add(1) + 1;
         if (n == 1 || n % 4096 == 0)
-            NXLOG_I(kTag, "freed granules covered for a moment: %llu so far (%llu taken back early by a new map)", U(n), U(g_q_taken.load()));
+            NXLOG_I(kTag, "freed granules covered: %llu so far (%llu taken back by a new map, %zu covered now)", U(n),
+                    U(g_q_taken.load()), g_quarantine.size());
     }
 }
 

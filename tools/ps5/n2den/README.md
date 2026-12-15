@@ -59,3 +59,5 @@ ninja -C ~/n2den-build nvnhle_smoke && ~/n2den-build/nvnhle_smoke
 
 Measured 2026-12-13 on lavapipe (LLVM 20.1.2): the replay's clear and copy of 128 KiB and a 64 KiB clear through the
 NVN API both read back with 0 wrong words, and the context shut down cleanly.
+11. `nvn_pipeline_cache.cpp`: a lookahead prefetch of a compute program first materializes its deferred cache record
+   (lazy pipelines), instead of translating the program again from guest code.

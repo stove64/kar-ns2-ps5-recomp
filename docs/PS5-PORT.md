@@ -248,3 +248,11 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   238 s on another late read of freed guest memory (0x2740ea09c0): a granule freed more than 1.5 s before, or a page
   dropped from a granule that stayed. The quarantine is 3 s now, and on the console a page dropped from a kept granule
   stays committed (MapPhysicalMemory zeroes it when it comes back). The operator new profile is out again.
+- Run 1797311655: no crash in 19 minutes; the cache had been invalidated by the renderer change (its epoch follows the
+  n2den build), so 3,066 pipelines were rebuilt in the first ~7 minutes, then a steady 48-52 fps.
+- Run 1797313245 (cache loaded: 3,708 shaders, 1,528 graphics, 1,544 compute): still choppy, because 845 compute
+  programs were translated again (71 s): the lookahead prefetch never looked at the deferred records. Patch 11.
+  Crashed at 261 s picking the second race: the same late read of a freed granule (0x26ed3b00c0, not present), the
+  replay more than 3 s behind during the load. Covered granules now stay covered until a map takes them or 30 s pass
+  (at most 32,768 at once, oldest released first).
+  Note: patch 11 changes the n2den build, so the next run rebuilds its pipeline cache once more.
