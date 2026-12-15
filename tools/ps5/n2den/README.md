@@ -35,6 +35,8 @@ own smoke test runs before anything goes to the console. docs/PS5-PORT.md, stage
 9. `nvn_pipeline_disk.{h,cpp}`, `nvn_pipeline_vk.cpp`: records read from the pipeline cache file keep their SPIR-V
    compressed as the file stores it; `Detail::ShaderCode` unpacks it (a per-thread cache of the last 16) when a module
    is made. The preload's peak was 1.7 GB of decoded records with a 5,602-shader file.
+10. `nvn_pipeline_cache.cpp`: `EDEN_NX2_NVN_NETWORK_AT_CREATE=0` leaves programs taken for upscaling networks to their
+   first dispatch too (Kirby's compute programs pass the structural test by the hundred).
 
 Every change carries the comment `kar-ns2-ps5-recomp`.
 

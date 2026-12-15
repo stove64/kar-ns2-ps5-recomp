@@ -262,6 +262,18 @@ CHANGES = [
     ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_vk.cpp",
      "std::span<const u32> Detail::ShaderCode(const Disk::ShaderRecord& record) {",
      SHADERCODE),
+
+    # 10. EDEN_NX2_NVN_NETWORK_AT_CREATE=0: with compute at first dispatch, "upscaling network" programs are left to their
+    #     first dispatch too. Kirby's compute programs pass n2den's structural network test by the hundred: 817
+    #     creation-time compiles (~200 s of translation on 4 workers) in one session, most never dispatched.
+    ("src/video_core/renderer_vulkan/nvn/nvn_pipeline_cache.cpp",
+     "    if (network_only && !network) {\n        return; // compiled at its first dispatch (EDEN_NX2_NVN_COMPUTE_AT_CREATE unset or 0)\n    }",
+     "    if (network_only && !network) {\n        return; // compiled at its first dispatch (EDEN_NX2_NVN_COMPUTE_AT_CREATE unset or 0)\n    }\n"
+     "    // kar-ns2-ps5-recomp: EDEN_NX2_NVN_NETWORK_AT_CREATE=0 leaves networks to their first dispatch as well.\n"
+     "    static const bool networks_ahead = [] {\n"
+     "        const char* v = std::getenv(\"EDEN_NX2_NVN_NETWORK_AT_CREATE\");\n"
+     "        return !(v != nullptr && v[0] == '0');\n    }();\n"
+     "    if (network_only && !networks_ahead) {\n        return;\n    }"),
 ]
 
 

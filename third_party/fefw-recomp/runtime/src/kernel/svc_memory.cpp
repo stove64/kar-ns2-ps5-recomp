@@ -224,7 +224,7 @@ void release_wait() {
 // addresses are free again (compat nxrt_ps5_scratch_cover): the renderer replays behind the guest and still read pages
 // of textures the guest had freed (n2den's HashGuestBytes: runs 1797299893, 1797309725). A map of a covered granule takes
 // the cover off first.
-constexpr auto kQuarantine = std::chrono::milliseconds(1500);
+constexpr auto kQuarantine = std::chrono::milliseconds(3000);   // 1.5 s was not always enough (run 1797310714)
 constexpr uint64_t kGranuleBytes = mem::kAllocGranularity;
 std::mutex g_q_mu;
 std::map<uint64_t, std::chrono::steady_clock::time_point> g_quarantine;   // granule base -> covered since
@@ -923,6 +923,7 @@ void map_physical_memory(::Ctx* c) {
     for (uint64_t g = addr & ~(kGranule - 1); g < end; g += kGranule) {
         const uint16_t want = page_bits(g, addr, end);
         auto it = g_phys.find(g);
+        const bool had_pages = it != g_phys.end();   // PS5: pages it dropped earlier may still hold their old bytes
         if (it == g_phys.end() && run_of(g) != 0) {   // reserved by its run: commit only
             ++g_runs[run_of(g)].live;
             it = g_phys.emplace(g, uint16_t{0}).first;
@@ -949,6 +950,11 @@ void map_physical_memory(::Ctx* c) {
                 svc_ret(c, kernel::kOutOfMemory);
                 return;
             }
+#if defined(NXRT_PS5)
+            // A page the guest dropped from a granule it kept mapped stays committed on the console (below): fresh pages read
+            // as zero, as the kernel's cleared pages do.
+            if (had_pages) std::memset(reinterpret_cast<void*>(a), 0, static_cast<size_t>(n * mem::kPage));
+#endif
             mem::vm_set(a, n * mem::kPage, mem::kMemAlias, kPermRW);
             i += n - 1;
         }
@@ -1033,7 +1039,12 @@ void unmap_physical_memory(::Ctx* c) {
         for (uint64_t i = 0; i < kGranulePages; ++i)
             if (drop & (1u << i)) {
                 mem::vm_set(g + i * mem::kPage, mem::kPage, mem::kMemFree, 0);   // first, as above
+#if !defined(NXRT_PS5)
                 VirtualFree(reinterpret_cast<void*>(g + i * mem::kPage), static_cast<SIZE_T>(mem::kPage), MEM_DECOMMIT);
+#endif
+                // PS5 (kar-ns2-ps5-recomp): the page stays committed. The granule's direct memory stays with it either way (the
+                // compat layer backs whole 64 KiB chunks), and a decommitted page became no-access, where the renderer's late
+                // reads of a freed texture faulted; MapPhysicalMemory zeroes it when the guest maps it again.
             }
     }
     NXLOG_D(kTag, "UnmapPhysicalMemory(addr %llx, size %llx)", U(addr), U(size));

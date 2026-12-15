@@ -176,7 +176,6 @@ void guard_loop(Settings s) {
                     else if (name == "mem.windows") windows = value;
                 }
                 static int stack_round = 0;
-                if (stack_round % 3 == 0) nxrt_ps5_new_report(20);   // C++ allocations by call site, every 30 s
                 if (stack_round++ % 3 == 0) {   // the stack scan reads every stack: every 30 s
                     uint64_t n = 0, held = 0, deepest = 0, used = 0;
                     nxrt_ps5_stack_report(&n, &held, &deepest, &used);

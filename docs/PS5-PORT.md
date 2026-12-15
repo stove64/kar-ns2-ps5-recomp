@@ -241,3 +241,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   (CPU and GPU read-write: a late read finds bytes, a late GPU write lands in scratch), then given back to the hold
   (`nxrt_ps5_scratch_cover`/`_uncover`, svc_memory.cpp's quarantine; host test 12). MapPhysicalMemory and alias_alloc
   take a covered granule back at once; a cover a mapping already replaced is never unmapped. It costs no memory.
+- Run 1797310714 (warm cache: 2,553 shaders, 957 graphics, 1,187 compute records): as choppy (3-43 fps). 958 pipelines
+  were still translated in play, 817 of them "compute at creation": with compute at first dispatch n2den still compiles
+  ahead what its structural test takes for an upscaling network, and Kirby's programs pass it by the hundred (~200 s of
+  translation on the workers, competing with the game). Patch 10 + `EDEN_NX2_NVN_NETWORK_AT_CREATE=0`. It died at
+  238 s on another late read of freed guest memory (0x2740ea09c0): a granule freed more than 1.5 s before, or a page
+  dropped from a granule that stayed. The quarantine is 3 s now, and on the console a page dropped from a kept granule
+  stays committed (MapPhysicalMemory zeroes it when it comes back). The operator new profile is out again.
