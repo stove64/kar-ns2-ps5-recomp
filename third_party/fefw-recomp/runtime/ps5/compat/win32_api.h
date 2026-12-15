@@ -27,6 +27,8 @@ void nxrt_ps5_scratch_uncover(uint64_t address, uint64_t size);
 // ps5_new_profile.cpp: the operator new call sites holding and having allocated the most (memory diagnostics).
 void nxrt_ps5_new_report(int top);
 void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks);
+// Gives the malloc heap's free memory back to direct memory; false with an SDK that cannot (no PS5_HEAP_TRIM).
+bool nxrt_ps5_heap_trim(uint64_t* in_use, uint64_t* before, uint64_t* after);
 void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* total, uint64_t* flexible_free);
 
 // MSVC's case-insensitive string compares, as the C library has them.

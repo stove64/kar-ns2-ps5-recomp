@@ -831,8 +831,26 @@ void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks)
     *peak = stats.peak_bytes;
     *fallbacks = stats.libc_fallbacks;
 }
+// kar-ns2-ps5-recomp: gives back the heap's free tops and empty segments (an SDK with PS5_HEAP_TRIM: the platform
+// layer's commit 55a2de0, made for exactly this, a recompiled game's renderer bursting and leaving its heap mapped).
+bool nxrt_ps5_heap_trim(uint64_t* in_use, uint64_t* before, uint64_t* after) {
+#if defined(PS5_HEAP_TRIM)
+    struct ps5_heap_stats stats{};
+    ps5_heap_stats(&stats);
+    *before = stats.mapped_bytes;
+    *in_use = stats.in_use_bytes;
+    ps5_heap_trim();
+    ps5_heap_stats(&stats);
+    *after = stats.mapped_bytes;
+    return true;
+#else
+    *in_use = *before = *after = 0;
+    return false;
+#endif
+}
 #else
 void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks) { *mapped = *peak = *fallbacks = 0; }
+bool nxrt_ps5_heap_trim(uint64_t* in_use, uint64_t* before, uint64_t* after) { *in_use = *before = *after = 0; return false; }
 #endif
 
 // kar-ns2-ps5-recomp: where at start the malloc heap and the compat layer's direct memory grow (memory diagnostics).

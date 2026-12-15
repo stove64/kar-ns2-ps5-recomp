@@ -167,6 +167,11 @@ void guard_loop(Settings s) {
                     nxrt_ps5_heap_report(&mapped, &peak, &fallbacks);
                     NXLOG_I("memory", "  malloc heap (renderer, driver, runtime): %.2f GB (peak %.2f GB), %llu served by libc instead",
                             mapped / kBytesPerGb, peak / kBytesPerGb, static_cast<unsigned long long>(fallbacks));
+                    // The heap keeps what a burst of compiles freed until it is asked to give it back: every 10 s.
+                    uint64_t in_use = 0, before = 0, after = 0;
+                    if (nxrt_ps5_heap_trim(&in_use, &before, &after))
+                        NXLOG_I("memory", "  malloc heap trim: %.2f GB in use, %.2f GB mapped before, %.2f GB after",
+                                in_use / kBytesPerGb, before / kBytesPerGb, after / kBytesPerGb);
                 }
                 // Where the runtime's share goes: the guest's physical pages (MapPhysicalMemory), its heap, the host stacks.
                 int64_t physical = 0, windows = 0, granules = 0;

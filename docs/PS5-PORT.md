@@ -269,3 +269,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   first chunks (fresh 8192-object pools in every RunValidation / CollectUnsupported call), 12.2 GB of `vector<u64>`
   appends, 4.2 GB in `Recorder::Impl::Expand`. Patch 12 reuses the validation pools. Patch 12 changes n2den, so the
   next run rebuilds its pipeline cache again.
+- Runs 1797359173 (cache rebuild, 14 min, no crash, 0.11 GB free from 660 s) and 1797360138 (City Trial, cache warm,
+  6 min, no crash, 25-40 fps): patch 12 took the IR pools' churn out (the top site is now 6.1 GB of `vector<u64>`
+  appends in 6 min), but the malloc heap still reached 1.81 GB with 381 MB in large blocks. The platform heap gives
+  back nothing until asked: the SDK fork's commit 55a2de0 (gaps between mappings so empty segments can go,
+  `ps5_heap_trim`, `in_use_bytes`) was made for this. memguard now trims every 10 s and logs in use / before / after
+  (`PS5_HEAP_TRIM`; an older SDK skips it).
