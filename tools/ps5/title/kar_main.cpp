@@ -94,6 +94,25 @@ bool launch_env_says(const char* line) {
     std::fclose(f);
     return found;
 }
+
+// The renderer reads many EDEN_* switches in its static initializers (n2den's Debug config, FrameStats), before main and
+// so before xc2_boot.cpp puts launch.env into the environment: EDEN_NX2_NVN_STORAGE_BUDGET_MIB, EDEN_NX2_NVN_GPU_PROFILE
+// and EDEN_NX2_FRAME_STATS were never seen. This runs ahead of every unprioritized initializer and sets the EDEN_ lines.
+__attribute__((constructor(101))) void early_renderer_env() {
+    FILE* f = std::fopen("/app0/launch.env", "r");
+    if (!f) return;
+    char buf[512];
+    while (std::fgets(buf, sizeof buf, f)) {
+        size_t n = std::strlen(buf);
+        while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r' || buf[n - 1] == ' ')) buf[--n] = 0;
+        if (std::strncmp(buf, "EDEN_", 5) != 0) continue;
+        char* eq = std::strchr(buf, '=');
+        if (!eq) continue;
+        *eq = 0;
+        setenv(buf, eq + 1, 1);
+    }
+    std::fclose(f);
+}
 }  // namespace
 
 int main(int, char**) {

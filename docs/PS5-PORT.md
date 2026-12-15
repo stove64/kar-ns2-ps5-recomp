@@ -283,3 +283,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   0x27cd4f2f00 (a freed granule, not present) with only 1,764 granules covered, most having expired: a stale reference
   rather than a lag. A vectored handler now covers such a granule with the scratch block when the read faults (reads,
   page faults, guest reservation, nothing mapped there, never waiting on a lock) and lets the read go on.
+- Run 1797364658 (race, then City Trial): no frame stats and no GPU profile in the eden log: n2den reads
+  EDEN_NX2_FRAME_STATS, its Debug config (EDEN_NX2_NVN_GPU_PROFILE, EDEN_NX2_NVN_STORAGE_BUDGET_MIB, ...) in static
+  initializers, before xc2_boot puts launch.env into the environment. kar_main.cpp now sets launch.env's EDEN_ lines
+  from a constructor of priority 101 (the SDK's link script runs `.ctors.N` by priority ahead of the rest).
+  What the log did show: the guest blocks in SyncWait about once a frame, 15-30 ms (up to 128 ms), for a fence whose
+  submission the replay had already made (one more after it), with ~2 submissions still to complete: the game waits
+  on the GPU's completion, not the other way round. Race 37-40 fps (60 in run 1797314497), City Trial 22-30.
