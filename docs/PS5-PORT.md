@@ -310,3 +310,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   tools/ps5/radv/patch_radv.py moves the flush and the AGC call to a FIFO thread in the winsys; build-kar.sh patches
   PS5_Vulkan's RADV source tree and rebuilds its release tree into $STACK/kar-radv (KAR_ASYNC_AGC=0: unpatched).
   EARLY_SUBMIT_US back to the default (750 was no better: 37-44 ms City Trial frames).
+- Run 1797370152 (AGC thread): the smoothest yet (races 50-59 fps in stretches, City Trial 25-45), no late reads.
+  Ended at 664 s loading the stadium: MapPhysicalMemory could not commit (error 1455, 0.17 GB of direct memory left:
+  guest 5.4 GB, malloc 1.6, the replay's VMA blocks 2.9 of which 2.3 allocated, storage cache 584 MiB), then the game's
+  std::bad_alloc. A commit that fails now trims the malloc heap and waits up to 3 s (50 ms steps) for the renderer to
+  let go of the old stage; the storage cache budget goes from 512 to 256 MiB (it is read now: kar_main's early env).

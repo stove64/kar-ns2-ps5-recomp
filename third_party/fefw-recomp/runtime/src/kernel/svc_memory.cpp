@@ -312,6 +312,32 @@ void quarantine_add(uint64_t) {}
 void quarantine_take(uint64_t, uint64_t) {}
 #endif
 
+// Commits [a, a+size). On the console, when direct memory is short (a load frees one stage and maps the next while the
+// renderer, which replays behind, still holds the old stage's textures and its pipelines' memory), it gives the malloc heap's
+// free memory back and waits up to 3 s for the renderer to let go before the guest sees out-of-memory (run 1797370152:
+// the stadium's load at 664 s found 0.17 GB free and the game ended in std::bad_alloc).
+bool commit_or_wait(uint64_t a, uint64_t size) {
+    if (VirtualAlloc(reinterpret_cast<void*>(a), static_cast<SIZE_T>(size), MEM_COMMIT, PAGE_READWRITE)) return true;
+#if defined(NXRT_PS5)
+    static std::atomic<uint64_t> waits{0};
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 60; ++i) {
+        uint64_t in_use = 0, before = 0, after = 0;
+        nxrt_ps5_heap_trim(&in_use, &before, &after);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        if (VirtualAlloc(reinterpret_cast<void*>(a), static_cast<SIZE_T>(size), MEM_COMMIT, PAGE_READWRITE)) {
+            const uint64_t n = waits.fetch_add(1) + 1;
+            if (n <= 16 || n % 64 == 0)
+                NXLOG_W(kTag, "MapPhysicalMemory: %llx committed after waiting %lld ms for memory (%llu waits so far)", U(a),
+                        static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                   std::chrono::steady_clock::now() - start).count()), U(n));
+            return true;
+        }
+    }
+#endif
+    return false;
+}
+
 // Reserves and commits [addr, addr+size) at exactly addr. A host reservation starts on a 64 KiB boundary, so a page-aligned address is
 // served by reserving the enclosing 64 KiB range and committing the pages. False when any of it is taken by something else.
 bool alias_alloc(uint64_t addr, uint64_t size) {
@@ -987,7 +1013,7 @@ void map_physical_memory(::Ctx* c) {
             uint64_t n = 1;   // a run of pages committed at once
             while (i + n < kGranulePages && (add & (1u << (i + n)))) ++n;
             const uint64_t a = g + i * mem::kPage;
-            if (!VirtualAlloc(reinterpret_cast<void*>(a), static_cast<SIZE_T>(n * mem::kPage), MEM_COMMIT, PAGE_READWRITE)) {
+            if (!commit_or_wait(a, n * mem::kPage)) {
                 NXLOG_E(kTag, "MapPhysicalMemory: committing %llx failed, error %lu", U(a), static_cast<unsigned long>(GetLastError()));
                 svc_ret(c, kernel::kOutOfMemory);
                 return;
