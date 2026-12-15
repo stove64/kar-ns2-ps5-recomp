@@ -195,3 +195,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   after the guest had unmapped that granule. Run 1797300230 (map 2, then map 1): no crash, but textures missing on the
   second map: 108 `descriptor pool creation failed: VK_ERROR_OUT_OF_...` with the free run at 0.04 GB.
   `EDEN_NX2_NVN_STATE_LIST=0` now.
+- Run 1797301127 (state list off): the preload mark still +1,005 MB, so not the list; gone silently at ~200 s in the
+  first race with 0.21 GB free. To see what fills the malloc heap: `compat/ps5_new_profile.cpp` replaces the global
+  operator new/delete, counts live bytes per call site (a 16-byte header per block) and memguard logs the 25 largest
+  sites every 30 s (`new ... MB in ... blocks at eboot.bin+0x...`, for symbolize.sh). C malloc (RADV, Mesa) is the
+  heap's total minus operator new's. A diagnostic, to come out again.

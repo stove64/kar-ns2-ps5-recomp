@@ -21,6 +21,8 @@ void nxrt_ps5_stack_report(uint64_t* count, uint64_t* committed, uint64_t* max_u
 // win32_memory.cpp: the platform heap (malloc) in direct memory: mapped now, peak, allocations libc served instead.
 // win32_memory.cpp: logs the malloc heap and the runtime's direct memory, with the growth since the last mark.
 void nxrt_ps5_heap_mark(const char* what);
+// ps5_new_profile.cpp: the operator new call sites holding the most live bytes (memory diagnostics).
+void nxrt_ps5_new_report(int top);
 void nxrt_ps5_heap_report(uint64_t* mapped, uint64_t* peak, uint64_t* fallbacks);
 void nxrt_ps5_memory_report(uint64_t* ours, uint64_t* largest_free, uint64_t* total, uint64_t* flexible_free);
 
