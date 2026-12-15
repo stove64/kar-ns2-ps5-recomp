@@ -263,3 +263,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   pressure line), 2,689 graphics + 2,353 compute pipelines. Largest free run 0.10 GB. The malloc growth follows the
   translations (the IR pools' churn fragments the heap, run 1797302654), so a second visit with the cache warm should
   grow it less; the operator new profile is back in to see what holds it there.
+- Run 1797316742 (City Trial, cache warm: 551 compiles): no crash in 500 s, 25-35 fps throughout (per-frame cost, not
+  compiles), but 0.19 GB free at the end and the malloc heap at 1.86 GB (peak 2.03). The profile: large operator new
+  blocks only 331 MB live; churn of 26.5 GB through `ObjectPool<IR::Block>` and 1.5 GB through `ObjectPool<IR::Inst>`
+  first chunks (fresh 8192-object pools in every RunValidation / CollectUnsupported call), 12.2 GB of `vector<u64>`
+  appends, 4.2 GB in `Recorder::Impl::Expand`. Patch 12 reuses the validation pools. Patch 12 changes n2den, so the
+  next run rebuilds its pipeline cache again.

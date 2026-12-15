@@ -286,6 +286,50 @@ CHANGES = [
      "        ComputeKey record_key = key;\n        record_key.try_switch_hash = 0;\n"
      "        MaterializeDeferredCompute(record_key);\n    }\n"
      "    std::shared_ptr<PendingKey> claim;\n    bool created = false;"),
+
+    # 12. Every native-program validation (RunValidation, CollectUnsupported) made fresh ObjectPools with the default 8192-object
+    #     first chunks: ~2 MB allocated and freed per call. Run 1797316742: 26.5 GB through the IR::Block pool's first chunk and
+    #     1.5 GB through the IR::Inst one in 8 minutes; the console's malloc heap (one dlmalloc, never shrinks) grew to
+    #     1.86 GB around the holes. The pools now come from a small free list and keep their memory between calls.
+    ("src/shader_recompiler/frontend/ampere/translate.cpp",
+     "std::mutex layout_mutex;\n",
+     "// kar-ns2-ps5-recomp: validation pools reused between calls (a free list: no thread_local, which the console's\n"
+     "// thread exit mishandles).\n"
+     "struct ScratchPools {\n"
+     "    ObjectPool<IR::Inst> inst_pool{1024};\n"
+     "    ObjectPool<IR::Block> block_pool{1};\n"
+     "};\n"
+     "std::mutex scratch_mutex;\n"
+     "std::vector<std::unique_ptr<ScratchPools>> scratch_free;\n"
+     "struct ScratchLease {\n"
+     "    std::unique_ptr<ScratchPools> pools;\n"
+     "    ScratchLease() {\n"
+     "        {\n"
+     "            std::scoped_lock lock{scratch_mutex};\n"
+     "            if (!scratch_free.empty()) {\n"
+     "                pools = std::move(scratch_free.back());\n"
+     "                scratch_free.pop_back();\n"
+     "            }\n"
+     "        }\n"
+     "        if (!pools) pools = std::make_unique<ScratchPools>();\n"
+     "    }\n"
+     "    ~ScratchLease() {\n"
+     "        pools->block_pool.ReleaseContents();\n"
+     "        pools->inst_pool.ReleaseContents();\n"
+     "        std::scoped_lock lock{scratch_mutex};\n"
+     "        scratch_free.push_back(std::move(pools));\n"
+     "    }\n"
+     "};\n\n"
+     "std::mutex layout_mutex;\n"),
+    ("src/shader_recompiler/frontend/ampere/translate.cpp",
+     "ProgramInfo& info, const UniformLayout& layout, bool probe) {\n    ObjectPool<IR::Inst> inst_pool;\n    ObjectPool<IR::Block> block_pool;\n",
+     "ProgramInfo& info, const UniformLayout& layout, bool probe) {\n    ScratchLease lease; // kar-ns2-ps5-recomp\n"
+     "    ObjectPool<IR::Inst>& inst_pool = lease.pools->inst_pool;\n    ObjectPool<IR::Block>& block_pool = lease.pools->block_pool;\n"),
+    ("src/shader_recompiler/frontend/ampere/translate.cpp",
+     "    ObjectPool<IR::Inst> inst_pool;\n    ObjectPool<IR::Block> block_pool;\n    IR::Block* const scratch = block_pool.Create(inst_pool);\n    ProgramInfo info;",
+     "    ScratchLease lease; // kar-ns2-ps5-recomp\n"
+     "    ObjectPool<IR::Inst>& inst_pool = lease.pools->inst_pool;\n    ObjectPool<IR::Block>& block_pool = lease.pools->block_pool;\n"
+     "    IR::Block* const scratch = block_pool.Create(inst_pool);\n    ProgramInfo info;"),
 ]
 
 

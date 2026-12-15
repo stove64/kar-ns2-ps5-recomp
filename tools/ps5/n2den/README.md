@@ -61,3 +61,5 @@ Measured 2026-12-13 on lavapipe (LLVM 20.1.2): the replay's clear and copy of 12
 NVN API both read back with 0 wrong words, and the context shut down cleanly.
 11. `nvn_pipeline_cache.cpp`: a lookahead prefetch of a compute program first materializes its deferred cache record
    (lazy pipelines), instead of translating the program again from guest code.
+12. `shader_recompiler/frontend/ampere/translate.cpp`: the validation passes take their IR pools from a free list and keep
+   their memory, instead of ~2 MB of fresh pool chunks per call (26.5 GB of churn in 8 minutes of City Trial).
