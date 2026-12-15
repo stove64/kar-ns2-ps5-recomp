@@ -204,3 +204,6 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   QueryMapped cache follows) before the host releases them, not after: the window in which n2den could still find a
   released granule mapped (run 1797299893's HashGuestBytes crash) is narrower. It is not closed: a reader that checked
   earlier can still read late.
+- The operator new profiler broke the start (run 1797302131: a protection fault on the main thread at 2.2 s, in host
+  code reached from the guest's boot, with "RXNREBIF" in rcx): something hands operator new's blocks to the malloc
+  family or the other way round, and the 16-byte header shifted them. It is out again.
