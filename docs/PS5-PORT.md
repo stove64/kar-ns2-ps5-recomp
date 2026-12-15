@@ -256,3 +256,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   replay more than 3 s behind during the load. Covered granules now stay covered until a map takes them or 30 s pass
   (at most 32,768 at once, oldest released first).
   Note: patch 11 changes the n2den build, so the next run rebuilds its pipeline cache once more.
+- Run 1797314497 (cache rebuilt by patch 11): a locked 59-60 fps in menus and races from 70 s to 670 s. City Trial at
+  ~670 s: ~2,400 new pipelines (first visit), 15-45 fps, and out of memory at 1,560 s ("cannot commit OS memory", then a
+  jump to 0). At the end: guest pages 6.04 GB (4.30 GB in races), malloc heap 1.81 GB (peak 1.95; 1.08 GB in races),
+  the replay's VMA blocks 3.06 GB (1.81 GB in races; textures the game holds 1.37 GB, idle cache ~0.5 GB, not over its
+  pressure line), 2,689 graphics + 2,353 compute pipelines. Largest free run 0.10 GB. The malloc growth follows the
+  translations (the IR pools' churn fragments the heap, run 1797302654), so a second visit with the cache warm should
+  grow it less; the operator new profile is back in to see what holds it there.
