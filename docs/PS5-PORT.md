@@ -320,3 +320,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   zeros read guest 0x284b538000, which was not mapped, and the late-read handler left no line (neither covered nor
   declined). It now tries again for ~20 ms when one of its locks is busy and logs why it declines (reason 1 lock busy,
   2 already covered, 3 cover refused).
+- Run 1797465303 (the late-read retry; 796 s, no crash, no "late read" line, so the handler was never needed and the crash
+  may only have not recurred): menus 60 fps, City Trial 28-35, ending at 45-55; per draw 28-33 us as before. The largest
+  free run of direct memory fell from 3.4 GB to 0.64 GB over the run. Replay phases: StorageNeedsCommands is ~27% of
+  recording (n-all 5.3-7.4 ms a frame, 3,000-4,800 calls), DetectGuestChange (n-detect) 4.2-5.0 ms of it, of which real
+  hashing 0.4-2.4 ms: the early outs alone cost ~0.8 us a call, the clock read in PollTick. Patch 13 reads the clock again
+  only when a present happened or ~0.2 ms went by on the TSC.

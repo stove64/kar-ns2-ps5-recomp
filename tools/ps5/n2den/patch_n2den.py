@@ -330,6 +330,26 @@ CHANGES = [
      "    ScratchLease lease; // kar-ns2-ps5-recomp\n"
      "    ObjectPool<IR::Inst>& inst_pool = lease.pools->inst_pool;\n    ObjectPool<IR::Block>& block_pool = lease.pools->block_pool;\n"
      "    IR::Block* const scratch = block_pool.Create(inst_pool);\n    ProgramInfo info;"),
+    # 13: PollTick is called for every storage every draw uses (3,000-4,800 times a frame in City Trial) and read the clock
+    # each time; run 1797465303's phase timers put DetectGuestChange's early out at ~0.8 us a call (n-detect 4.3 ms a frame
+    # with 0.4 ms of hashing in it), more than any other op on the replay thread. The clock is read again only when the
+    # present count moved or the TSC says ~0.2 ms went by (the tick counts presents and 16 ms of idle, so a stale value of
+    # that age changes nothing).
+    ("src/video_core/renderer_vulkan/nvn/nvn_impl.h",
+     "    u64 poll_presents_seen{0};\n",
+     "    u64 poll_presents_seen{0};\n    u64 poll_tsc{0}; // kar-ns2-ps5-recomp: TSC of the last clock read in PollTick\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_storage.cpp",
+     "u64 Context::Impl::PollTick() {\n    const auto now = std::chrono::steady_clock::now();\n    const u64 presents = stats.presents.load(std::memory_order_relaxed);\n",
+     "u64 Context::Impl::PollTick() {\n"
+     "    // kar-ns2-ps5-recomp: no clock read (~0.8 us a call on the console, run 1797465303) when the present count is the one of the last read and\n"
+     "    // ~0.2 ms or less went by on the TSC (500,000 ticks: 0.15 ms at 3.5 GHz, 0.3 ms at 1.6 GHz).\n"
+     "    const u64 tsc = ReplayPhases::Now();\n"
+     "    if (poll_tsc != 0 && tsc - poll_tsc < 500'000 &&\n"
+     "        stats.presents.load(std::memory_order_relaxed) == poll_presents_seen) {\n"
+     "        return poll_tick;\n"
+     "    }\n"
+     "    poll_tsc = tsc;\n"
+     "    const auto now = std::chrono::steady_clock::now();\n    const u64 presents = stats.presents.load(std::memory_order_relaxed);\n"),
 ]
 
 
