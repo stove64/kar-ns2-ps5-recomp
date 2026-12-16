@@ -265,17 +265,40 @@ LONG CALLBACK late_read(PEXCEPTION_POINTERS p) {
     if (r->ExceptionCode != EXCEPTION_ACCESS_VIOLATION || r->NumberParameters < 4) return EXCEPTION_CONTINUE_SEARCH;
     if (r->ExceptionInformation[0] != 0 || r->ExceptionInformation[2] != 12) return EXCEPTION_CONTINUE_SEARCH;   // reads, page faults
     const uint64_t g = uint64_t(r->ExceptionInformation[1]) & ~(kGranuleBytes - 1);
-    std::unique_lock lk(g_q_mu, std::try_to_lock);
-    if (!lk.owns_lock() || g_quarantine.count(g) || !nxrt_ps5_scratch_cover_try(g, kGranuleBytes))
-        return EXCEPTION_CONTINUE_SEARCH;
-    const auto now = QClock::now();
-    g_quarantine[g] = now;
-    g_q_order.emplace_back(now, g);
-    const uint64_t n = g_q_late.fetch_add(1) + 1;
-    if (n <= 8 || n % 256 == 0)
-        NXLOG_W(kTag, "late read of %llx (granule freed and uncovered): covered again (%llu so far)",
-                U(r->ExceptionInformation[1]), U(n));
-    return EXCEPTION_CONTINUE_EXECUTION;
+    // Run 1797464072 (2026-12-16): a 9 MB pool scan (UploadPoolRanges) read past what the guest had mapped at 430 s and the
+    // crash report came with no "late read" line: this handler had declined, most likely because one of its two locks (this
+    // one, or the compat layer's inside nxrt_ps5_scratch_cover_try) was taken at that instant while the guest mapped and
+    // unmapped hundreds of granules a second. The fault is on a renderer thread that holds neither, so it tries again for
+    // up to ~20 ms (never waiting on a lock) and says why when it still declines: 1 a lock stayed busy, 2 the granule is
+    // covered already, 3 the cover was refused (taken by a map, outside the hold, or the kernel refused the mapping).
+    int why = 0;
+    for (int attempt = 0; attempt < 100; ++attempt) {
+        {
+            std::unique_lock lk(g_q_mu, std::try_to_lock);
+            if (lk.owns_lock()) {
+                if (g_quarantine.count(g)) { why = 2; break; }
+                if (nxrt_ps5_scratch_cover_try(g, kGranuleBytes)) {
+                    const auto now = QClock::now();
+                    g_quarantine[g] = now;
+                    g_q_order.emplace_back(now, g);
+                    const uint64_t n = g_q_late.fetch_add(1) + 1;
+                    if (n <= 8 || n % 256 == 0)
+                        NXLOG_W(kTag, "late read of %llx (granule freed and uncovered): covered again (%llu so far, after %d tries)",
+                                U(r->ExceptionInformation[1]), U(n), attempt + 1);
+                    return EXCEPTION_CONTINUE_EXECUTION;
+                }
+                why = 3;
+            } else {
+                why = 1;
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::microseconds(200));
+    }
+    static std::atomic<uint64_t> declined{0};
+    if (declined.fetch_add(1) < 8)
+        NXLOG_E(kTag, "late read of %llx: not covered (reason %d: 1 lock busy, 2 already covered, 3 cover refused)",
+                U(r->ExceptionInformation[1]), why);
+    return EXCEPTION_CONTINUE_SEARCH;
 }
 
 void quarantine_add(uint64_t g) {

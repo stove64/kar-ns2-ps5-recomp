@@ -315,3 +315,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   guest 5.4 GB, malloc 1.6, the replay's VMA blocks 2.9 of which 2.3 allocated, storage cache 584 MiB), then the game's
   std::bad_alloc. A commit that fails now trims the malloc heap and waits up to 3 s (50 ms steps) for the renderer to
   let go of the old stage; the storage cache budget goes from 512 to 256 MiB (it is read now: kar_main's early env).
+- Run 1797461725 (ThinLTO for n2den): the same 28-31 us per draw as without it, so no gain from the compiler. Run
+  1797464072 (with it) ended at 430 s in a page fault: UploadPoolRanges (nvn_resources.cpp) scanning a 9 MB pool for
+  zeros read guest 0x284b538000, which was not mapped, and the late-read handler left no line (neither covered nor
+  declined). It now tries again for ~20 ms when one of its locks is busy and logs why it declines (reason 1 lock busy,
+  2 already covered, 3 cover refused).
