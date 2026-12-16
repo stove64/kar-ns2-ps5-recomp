@@ -39,6 +39,13 @@ if (N2DEN_PS5)
     add_compile_options("SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/ps5_n2den_prelude.h" -mcx16 -march=znver2
                         $<$<COMPILE_LANGUAGE:CXX>:-fexperimental-library>)
     add_compile_definitions(N2DEN_PS5=1)   # the compiler is FreeBSD's (__FreeBSD__, __PROSPERO__)
+    # The replay thread is what limits the frame rate (run 1797461725: op-draw ~28-31 us per draw, spread over many
+    # small calls across n2den's files). ThinLTO optimizes across them; prospero-lld generates the code at link time,
+    # with emulated TLS as the compiles have it. -DN2DEN_LTO=OFF (build-kar.sh: KAR_N2DEN_LTO=0) builds without.
+    option(N2DEN_LTO "build the renderer with ThinLTO" ON)
+    if (N2DEN_LTO)
+        add_compile_options(-flto=thin)
+    endif()
 endif()
 if (NOT N2DEN_PS5)
     add_compile_definitions(N2DEN_NO_WINDOW_SYSTEM=1)   # the host build only runs the headless smoke test
