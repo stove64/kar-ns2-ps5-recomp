@@ -396,3 +396,6 @@ munmap and sceKernelMapDirectMemory, zero), and the slow-map log splits reservin
 
 2026-12-17: back to City Trial. launch.env: menu stall sampler off, `NXRT_AM_OPERATION_MODE=handheld` on as a one-variable test (the game may pick cheaper
 settings in handheld; the pad path may change too). The menu freeze is parked at "per-granule commit costs ~150 us" (see above).
+
+Handheld test (2026-12-17): the picture is zoomed in with handheld mode, also with `NXRT_AM_RESOLUTION=1920x1080` (photo from the user: the main menu cropped at
+all edges). The reported display size was not the cause (or not all of it); the game lays out differently in handheld. Dropped; docked stays.
