@@ -363,3 +363,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 
 - Two kinds. (1) About every 3-4 s a pair of frames: ~25-60 ms with only 4-6 ms of renderer time (game side), then ~27 ms with replay_exec 13-15 ms and raw_table ~7 ms (the renderer rebuilding its raw memory table). (2) ~700 ms (666-783 ms, near constant) gaps between presents: at the click past the achievements screen, then about every 9.8 s, then every 1.3-1.6 s from 72 s (submenus). In these no renderer cause is above 6 ms and the game submitted no frame; the menu film player runs normally through them.
 - hid.cpp now logs every button change (400 lines at most) so stalls can be matched to presses.
+
+### Menu stalls = a menu movie swap (run 1797494466)
+
+- With the button log: every dpad left/right press from 70 s on is followed by a ~650-750 ms gap between presents, starting within ~0.1 s of the press (21 press-downs checked). The periodic ~9.8 s stalls in the idle menu are the same thing at the movie's loop end (588 pictures).
+- The menu background is a VP9 960x540 movie (libvpx, 8 threads). Each swap logs "decoder N finalized" then "VP9 decoder N+2 created" 0.745-0.756 s later; nothing is logged by any thread in between, no renderer cause, the film thread keeps running, and kernel occupancy says main is not blocked in address/mutex/cv waits. The ~0.75 s gap is nearly constant, which looks like a fixed wait or sleep in the game or runtime, not decode work (first picture comes 11 ms after the first packet).
+- diag stall sampler (`[diag] stall_sample_ms`, watchdog.cpp): after N ms without a frame, logs main's lifted function, lr and the host import it is inside, plus other threads' imports, every 100 ms (12 lines per stall).

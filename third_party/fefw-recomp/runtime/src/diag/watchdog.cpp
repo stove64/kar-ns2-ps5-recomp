@@ -354,6 +354,46 @@ void run_loop(Control* c) {
 
 }  // namespace
 
+namespace {
+// [diag] stall_sample_ms (default 0 = off): when no frame ticks for that long, every 100 ms (12 lines per stall at most) log what the main
+// thread is doing without suspending it (PS5: SuspendThread is refused): its last lifted function, link register, and the host import it is
+// inside (a wait, sleep or file read shows up by name), plus which other threads are inside an import.
+void stall_sampler(unsigned idle_ms) {
+    uint64_t last = g_frames.load(std::memory_order_relaxed);
+    Clock::time_point changed = Clock::now();
+    int lines = 0, stalls = 0;
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(25));
+        const uint64_t now_frames = g_frames.load(std::memory_order_relaxed);
+        const Clock::time_point now = Clock::now();
+        if (now_frames != last) {
+            if (lines > 0) ++stalls;
+            last = now_frames;
+            changed = now;
+            lines = 0;
+            continue;
+        }
+        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(now - changed).count();
+        if (idle < static_cast<long long>(idle_ms) || lines >= 12 || stalls >= 60) continue;
+        if (idle < static_cast<long long>(idle_ms) + 100LL * lines) continue;   // the first line at idle_ms, then one every 100 ms
+        ++lines;
+        std::string others;
+        for (const ThreadRecord& t : diag_threads()) {
+            if (!t.ctx) continue;
+            const char* imp = t.ctx->in_import;
+            if (t.name == "main") {
+                NXLOG_W("stall", "no frame for %lld ms: main fn=0x%llx lr=0x%llx in_import=%s from=0x%llx", static_cast<long long>(idle),
+                        static_cast<unsigned long long>(t.ctx->fn), static_cast<unsigned long long>(t.ctx->x[30]), imp ? imp : "-",
+                        static_cast<unsigned long long>(t.ctx->import_from));
+            } else if (imp && others.size() < 600) {
+                others += t.name + ":" + imp + " ";
+            }
+        }
+        if (!others.empty()) NXLOG_W("stall", "  other threads inside imports: %s", others.c_str());
+    }
+}
+}  // namespace
+
 void watchdog_start(const WatchdogOptions& opt) {
     Control& c = control();
     std::lock_guard<std::mutex> g(c.ctl);
@@ -376,6 +416,10 @@ void watchdog_start(const WatchdogOptions& opt) {
     g_running.store(true);
     NXLOG_I("watchdog", "started: threshold %.1f s, poll %u ms, report file %s", secs, c.poll_ms,
             c.report_path.empty() ? "(none)" : c.report_path.c_str());
+    if (const int64_t ms = config_get_int("diag", "stall_sample_ms", 0); ms > 0) {
+        std::thread([ms] { stall_sampler(static_cast<unsigned>(ms)); }).detach();
+        NXLOG_I("watchdog", "stall sampler on: samples the main thread after %lld ms without a frame", static_cast<long long>(ms));
+    }
 }
 
 void watchdog_stop() {
