@@ -355,44 +355,46 @@ void run_loop(Control* c) {
 }  // namespace
 
 namespace {
-// [diag] stall_sample_ms (default 0 = off): when no frame ticks for that long, every 100 ms (12 lines per stall at most) log what the main
-// thread is doing without suspending it (PS5: SuspendThread is refused): its last lifted function, link register, and the host import it is
-// inside (a wait, sleep or file read shows up by name), plus which other threads are inside an import.
-void stall_sampler(unsigned idle_ms) {
-    uint64_t last = g_frames.load(std::memory_order_relaxed);
-    Clock::time_point changed = Clock::now();
-    int lines = 0, stalls = 0;
+// [diag] stall_sample_ms (default 0 = off): after diag_arm_stall_sample(ms) (called on a controller press), sample the main thread every 25 ms
+// for that long, without suspending it (PS5: SuspendThread is refused): its last lifted function, link register and the host import it is
+// inside (a wait, sleep or file read shows up by name). A line is written when any of them changed, or every 250 ms. The frame tick
+// (diag_frame_tick) is not driven on the PS5 path, so the trigger is the press, not a gap in frames.
+std::atomic<int64_t> g_sample_until_ms{0};
+int64_t steady_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
+
+void stall_sampler() {
+    uint64_t pfn = 0, plr = 0, pfrom = 0;
+    const char* pimp = nullptr;
+    int64_t last_line = 0, armed_at = 0;
+    int lines = 0;
     for (;;) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
-        const uint64_t now_frames = g_frames.load(std::memory_order_relaxed);
-        const Clock::time_point now = Clock::now();
-        if (now_frames != last) {
-            if (lines > 0) ++stalls;
-            last = now_frames;
-            changed = now;
-            lines = 0;
-            continue;
+        const int64_t now = steady_ms();
+        const int64_t until = g_sample_until_ms.load(std::memory_order_relaxed);
+        if (now >= until || lines >= 1500) continue;
+        if (until != armed_at) {   // a new press: a fresh window
+            armed_at = until;
+            last_line = 0;
+            NXLOG_W("stall", "press: sampling main for %lld ms", static_cast<long long>(until - now));
         }
-        const auto idle = std::chrono::duration_cast<std::chrono::milliseconds>(now - changed).count();
-        if (idle < static_cast<long long>(idle_ms) || lines >= 12 || stalls >= 60) continue;
-        if (idle < static_cast<long long>(idle_ms) + 100LL * lines) continue;   // the first line at idle_ms, then one every 100 ms
-        ++lines;
-        std::string others;
         for (const ThreadRecord& t : diag_threads()) {
-            if (!t.ctx) continue;
+            if (!t.ctx || t.name != "main") continue;
+            const uint64_t fn = t.ctx->fn, lr = t.ctx->x[30], from = t.ctx->import_from;
             const char* imp = t.ctx->in_import;
-            if (t.name == "main") {
-                NXLOG_W("stall", "no frame for %lld ms: main fn=0x%llx lr=0x%llx in_import=%s from=0x%llx", static_cast<long long>(idle),
-                        static_cast<unsigned long long>(t.ctx->fn), static_cast<unsigned long long>(t.ctx->x[30]), imp ? imp : "-",
-                        static_cast<unsigned long long>(t.ctx->import_from));
-            } else if (imp && others.size() < 600) {
-                others += t.name + ":" + imp + " ";
+            if (fn != pfn || lr != plr || imp != pimp || from != pfrom || now - last_line >= 250) {
+                NXLOG_W("stall", "  %lld ms to go: main fn=0x%llx lr=0x%llx in_import=%s from=0x%llx", static_cast<long long>(until - now),
+                        static_cast<unsigned long long>(fn), static_cast<unsigned long long>(lr), imp ? imp : "-",
+                        static_cast<unsigned long long>(from));
+                pfn = fn; plr = lr; pimp = imp; pfrom = from;
+                last_line = now;
+                ++lines;
             }
         }
-        if (!others.empty()) NXLOG_W("stall", "  other threads inside imports: %s", others.c_str());
     }
 }
 }  // namespace
+
+void diag_arm_stall_sample(unsigned ms) { g_sample_until_ms.store(steady_ms() + static_cast<int64_t>(ms), std::memory_order_relaxed); }
 
 void watchdog_start(const WatchdogOptions& opt) {
     Control& c = control();
@@ -417,8 +419,9 @@ void watchdog_start(const WatchdogOptions& opt) {
     NXLOG_I("watchdog", "started: threshold %.1f s, poll %u ms, report file %s", secs, c.poll_ms,
             c.report_path.empty() ? "(none)" : c.report_path.c_str());
     if (const int64_t ms = config_get_int("diag", "stall_sample_ms", 0); ms > 0) {
-        std::thread([ms] { stall_sampler(static_cast<unsigned>(ms)); }).detach();
-        NXLOG_I("watchdog", "stall sampler on: samples the main thread after %lld ms without a frame", static_cast<long long>(ms));
+        (void)ms;
+        std::thread([] { stall_sampler(); }).detach();
+        NXLOG_I("watchdog", "stall sampler on: samples the main thread for 1.5 s after each controller press");
     }
 }
 

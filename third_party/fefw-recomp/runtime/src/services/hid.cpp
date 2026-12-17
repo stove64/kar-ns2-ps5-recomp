@@ -25,6 +25,7 @@
 #include "nxrt/config.h"
 #include "nxrt/input_source.h"
 #include "nxrt/jc2_mouse.h"
+#include "nxrt/diag.h"
 #include "nxrt/log.h"
 #include "nxrt/memory.h"
 #include "services_internal.h"
@@ -395,6 +396,7 @@ void sample_npad(HidState& s, uint8_t* host, uint32_t idx, const InputSnapshot& 
             static uint32_t changes_logged = 0;
             const uint64_t buttons_now = in.buttons | stick_buttons(in.left, in.right);
             if (buttons_now != last_buttons) {
+                if (buttons_now & ~last_buttons) diag_arm_stall_sample(1500);
                 if (changes_logged < 400) {
                     ++changes_logged;
                     NXLOG_W("hid", "pad %u buttons %llx -> %llx", idx, static_cast<unsigned long long>(last_buttons),

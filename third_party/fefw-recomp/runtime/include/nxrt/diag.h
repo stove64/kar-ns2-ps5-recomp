@@ -103,6 +103,7 @@ uint32_t watchdog_fire_count();
 void diag_add_report(std::string (*fn)());
 std::string diag_extra_reports();
 void diag_set_exiting();               // the process is on its way out: a stopped frame tick is not a freeze
+void diag_arm_stall_sample(unsigned ms);   // [diag] stall_sample_ms: sample the main thread for ms from now (the controller press calls it)
 std::string diag_thread_dump();        // the dump text the watchdog produces, on demand (also used by the SIGUSR-style "dump_threads" file)
 
 }  // namespace nxrt
