@@ -14,6 +14,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -362,10 +363,11 @@ namespace {
 std::atomic<int64_t> g_sample_until_ms{0};
 int64_t steady_ms() { return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count(); }
 
+struct SampState { const char* imp = nullptr; uint64_t from = 0, fn = 0; int64_t since = 0, logged = 0; };
+
 void stall_sampler() {
-    uint64_t pfn = 0, plr = 0, pfrom = 0;
-    const char* pimp = nullptr;
-    int64_t last_line = 0, armed_at = 0;
+    std::unordered_map<uint32_t, SampState> st;
+    int64_t armed_at = 0;
     int lines = 0;
     for (;;) {
         std::this_thread::sleep_for(std::chrono::milliseconds(25));
@@ -374,20 +376,29 @@ void stall_sampler() {
         if (now >= until || lines >= 1500) continue;
         if (until != armed_at) {   // a new press: a fresh window
             armed_at = until;
-            last_line = 0;
-            NXLOG_W("stall", "press: sampling main for %lld ms", static_cast<long long>(until - now));
+            st.clear();
+            NXLOG_W("stall", "press: sampling every thread for %lld ms", static_cast<long long>(until - now));
         }
+        // A thread that stays inside the same host import (a wait, sleep, read), or in the same lifted function, for 150 ms is logged once
+        // per 250 ms with how long it has been there. The parked process thread ("main", in WaitThread) is skipped.
         for (const ThreadRecord& t : diag_threads()) {
-            if (!t.ctx || t.name != "main") continue;
-            const uint64_t fn = t.ctx->fn, lr = t.ctx->x[30], from = t.ctx->import_from;
+            if (!t.ctx) continue;
             const char* imp = t.ctx->in_import;
-            if (fn != pfn || lr != plr || imp != pimp || from != pfrom || now - last_line >= 250) {
-                NXLOG_W("stall", "  %lld ms to go: main fn=0x%llx lr=0x%llx in_import=%s from=0x%llx", static_cast<long long>(until - now),
-                        static_cast<unsigned long long>(fn), static_cast<unsigned long long>(lr), imp ? imp : "-",
-                        static_cast<unsigned long long>(from));
-                pfn = fn; plr = lr; pimp = imp; pfrom = from;
-                last_line = now;
+            const uint64_t from = t.ctx->import_from, fn = t.ctx->fn;
+            if (imp && t.name == "main" && std::strstr(imp, "WaitThread")) continue;
+            SampState& e = st[t.host_tid];
+            const bool same = imp ? (e.imp == imp && e.from == from) : (e.imp == nullptr && e.fn == fn);
+            if (!same) {
+                e.imp = imp; e.from = from; e.fn = fn; e.since = now; e.logged = 0;
+                continue;
+            }
+            const int64_t held = now - e.since;
+            if (held >= 150 && now - e.logged >= 250) {
+                e.logged = now;
                 ++lines;
+                NXLOG_W("stall", "  %lld ms to go: %s tid=%u held %lld ms: fn=0x%llx lr=0x%llx in_import=%s from=0x%llx", static_cast<long long>(until - now),
+                        t.name.c_str(), static_cast<unsigned>(t.host_tid), static_cast<long long>(held), static_cast<unsigned long long>(fn),
+                        static_cast<unsigned long long>(t.ctx->x[30]), imp ? imp : "-", static_cast<unsigned long long>(from));
             }
         }
     }
@@ -421,7 +432,7 @@ void watchdog_start(const WatchdogOptions& opt) {
     if (const int64_t ms = config_get_int("diag", "stall_sample_ms", 0); ms > 0) {
         (void)ms;
         std::thread([] { stall_sampler(); }).detach();
-        NXLOG_I("watchdog", "stall sampler on: samples the main thread for 1.5 s after each controller press");
+        NXLOG_I("watchdog", "stall sampler on: samples every thread for 1.5 s after each controller press");
     }
 }
 

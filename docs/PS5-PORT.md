@@ -371,3 +371,5 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - diag stall sampler (`[diag] stall_sample_ms`, watchdog.cpp): after N ms without a frame, logs main's lifted function, lr and the host import it is inside, plus other threads' imports, every 100 ms (12 lines per stall).
 
 - Run 1797495065: the stall sampler printed nothing. diag_frame_tick() is only called from the old nvn_present.cpp, so on the console the watchdog's frame count stays 0 (which is also why its FREEZE line fires once at 10 s on every boot). The sampler is now armed by a controller press (hid.cpp -> diag_arm_stall_sample(1500)) and logs main's fn, lr and host import every change or 250 ms for 1.5 s.
+
+- Run 1797495681: the press-armed sampler worked, but the thread diag calls "main" is the parked process thread: it sits in nn::os::WaitThread (from main+0xe8caa0) through every window, stalls or not. The sampler now watches every thread and logs one that stays in the same host import (or the same lifted function) for 150 ms, with how long it has been there; the parked "main" is skipped.
