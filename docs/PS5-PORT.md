@@ -389,3 +389,7 @@ Run 1797497112 (range-aware release wait): the freeze stayed (0.73-0.83 s per pr
 releases 0 (0 queued)" in every logged map). MapPhysicalMemory's own mapping time is linear in size, ~2.25 ms/MiB (32 MiB 70 ms, 64 MiB
 144 ms, 128 MiB 291 ms), and a movie swap maps ~256 MiB, which is the stall. The compat layer's back_private (allocate direct memory,
 map it over the reservation, memset) now logs which of the three steps costs it, for runs of 8 MiB and more after the first 20 s.
+
+Run 1797497655: no `committed` line, because MapPhysicalMemory commits granule by granule (a 64 KiB run each; runs of 8 MiB never
+occur) at ~150 us per granule. The compat layer now totals the steps per 1024 runs (allocate direct, map over with its foreign check,
+munmap and sceKernelMapDirectMemory, zero), and the slow-map log splits reserving from committing.

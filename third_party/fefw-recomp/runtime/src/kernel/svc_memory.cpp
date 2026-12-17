@@ -1062,6 +1062,7 @@ void map_physical_memory(::Ctx* c) {
             g = e;
         }
     }
+    uint64_t reserve_us = 0, commit_us = 0;   // time of the host calls below, for the slow-map log
     for (uint64_t g = addr & ~(kGranule - 1); g < end; g += kGranule) {
         const uint16_t want = page_bits(g, addr, end);
         auto it = g_phys.find(g);
@@ -1073,11 +1074,13 @@ void map_physical_memory(::Ctx* c) {
         if (it == g_phys.end()) {
             // MEM_WRITE_WATCH: the write tracker reads which pages the CPU wrote (GetWriteWatch) instead of making them read-only; a
             // protection change under a live GPU import of these pages hung the NVIDIA GPU once the CPU and GPU overlapped (write_watch.cpp)
+            const auto r0 = std::chrono::steady_clock::now();
             if (VirtualAlloc(reinterpret_cast<void*>(g), static_cast<SIZE_T>(kGranule), MEM_RESERVE | MEM_WRITE_WATCH, PAGE_READWRITE) != reinterpret_cast<void*>(g)) {
                 NXLOG_E(kTag, "MapPhysicalMemory: reserving %llx failed, error %lu", U(g), static_cast<unsigned long>(GetLastError()));
                 svc_ret(c, kernel::kOutOfMemory);
                 return;
             }
+            reserve_us += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - r0).count());
             it = g_phys.emplace(g, uint16_t{0}).first;
         }
         const uint16_t add = static_cast<uint16_t>(want & ~it->second);
@@ -1087,7 +1090,10 @@ void map_physical_memory(::Ctx* c) {
             uint64_t n = 1;   // a run of pages committed at once
             while (i + n < kGranulePages && (add & (1u << (i + n)))) ++n;
             const uint64_t a = g + i * mem::kPage;
-            if (!commit_or_wait(a, n * mem::kPage)) {
+            const auto c0 = std::chrono::steady_clock::now();
+            const bool committed = commit_or_wait(a, n * mem::kPage);
+            commit_us += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - c0).count());
+            if (!committed) {
                 NXLOG_E(kTag, "MapPhysicalMemory: committing %llx failed, error %lu", U(a), static_cast<unsigned long>(GetLastError()));
                 svc_ret(c, kernel::kOutOfMemory);
                 return;
@@ -1114,9 +1120,9 @@ void map_physical_memory(::Ctx* c) {
         static std::atomic<uint64_t> slow{0};
         static const auto first_map = t_in;   // the first 20 s (boot) map slowly too and would use up the lines
         if (ms(t_end - t_in) >= 40 && ms(t_in - first_map) > 20000 && slow.fetch_add(1) < 60)
-            NXLOG_W(kTag, "MapPhysicalMemory %llx+%llx took %lld ms: lock %lld, waiting for releases %lld (%zu queued), taking covers back %lld, mapping %lld",
+            NXLOG_W(kTag, "MapPhysicalMemory %llx+%llx took %lld ms: lock %lld, waiting for releases %lld (%zu queued), taking covers back %lld, mapping %lld (reserving %llu us, committing %llu us)",
                     U(addr), U(size), ms(t_end - t_in), ms(t_lock - t_in), ms(t_rel - t_lock), rel_queued, ms(t_take - t_rel),
-                    ms(t_end - t_take));
+                    ms(t_end - t_take), U(reserve_us), U(commit_us));
     }
     if (phys_log_due(g_map_calls))
         NXLOG_I(kTag, "MapPhysicalMemory #%llu: %llx+%llx", U(g_map_calls.load(std::memory_order_relaxed)), U(addr), U(size));

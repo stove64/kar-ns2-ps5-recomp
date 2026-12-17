@@ -210,12 +210,21 @@ bool foreign_mapping(uint64_t address, uint64_t size) {
     return false;
 }
 
+std::atomic<uint64_t> g_mo_foreign_us{0}, g_mo_munmap_us{0}, g_mo_map_us{0};   // time inside map_over's steps (diagnostic)
 bool map_over(uint64_t address, int64_t physical, uint64_t size, Access a) {
+    const auto m0 = std::chrono::steady_clock::now();
     if (foreign_mapping(address, size)) return false;
+    const auto m1 = std::chrono::steady_clock::now();
     munmap(reinterpret_cast<void*>(address), size);
+    const auto m2 = std::chrono::steady_clock::now();
     void* where = reinterpret_cast<void*>(address);
     const int result = sceKernelMapDirectMemory(&where, size, console_protection(a == kNone ? kReadWrite : a),
                                                 PS5_KERNEL_MAP_FIXED | kMapNoOverwrite, physical, kChunk);
+    const auto m3 = std::chrono::steady_clock::now();
+    const auto us = [](auto x, auto y) { return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(y - x).count()); };
+    g_mo_foreign_us += us(m0, m1);
+    g_mo_munmap_us += us(m1, m2);
+    g_mo_map_us += us(m2, m3);
     if (result == 0 && where == reinterpret_cast<void*>(address)) return true;
     reserve_exactly(address, size);   // keep the range ours
     return false;
@@ -298,16 +307,23 @@ bool back_private(const Region& r, uint64_t start, uint64_t end) {
         const auto t2 = std::chrono::steady_clock::now();
         std::memset(reinterpret_cast<void*>(chunk), 0, run_end - chunk);
         {
-            // kar-ns2-ps5-recomp: committing costs ~2.2 ms per MiB (the menu movie swap maps ~256 MiB per selection and the game stops
-            // for 0.75 s): say which step it is. Only runs of 8 MiB and more, after the first 20 s, 60 lines at most.
+            // kar-ns2-ps5-recomp: committing costs ~150 us per 64 KiB granule (the menu movie swap maps ~256 MiB per selection and the
+            // game stops for 0.75 s): totals per step, a line for every 1024 runs (80 lines at most). map_over's own steps are in g_mo_*.
             const auto t3 = std::chrono::steady_clock::now();
-            static const auto start = t0;
+            const auto us = [](auto a, auto b) { return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
+            static std::atomic<uint64_t> n{0}, mb{0}, alloc_us{0}, map_us{0}, zero_us{0};
             static std::atomic<int> logged{0};
-            const auto us = [](auto a, auto b) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
-            if (run_end - chunk >= (8u << 20) && us(start, t0) > 20000000 && us(t0, t3) >= 20000 && logged.fetch_add(1) < 60)
-                NXLOG_W("ps5.memory", "committed %llx+%llx in %lld us: allocate direct %lld, map %lld, zero %lld",
-                        static_cast<unsigned long long>(chunk), static_cast<unsigned long long>(run_end - chunk), us(t0, t3), us(t0, t1),
-                        us(t1, t2), us(t2, t3));
+            mb += (run_end - chunk) >> 20;
+            alloc_us += us(t0, t1);
+            map_us += us(t1, t2);
+            zero_us += us(t2, t3);
+            if ((n.fetch_add(1) + 1) % 1024 == 0 && logged.fetch_add(1) < 80)
+                NXLOG_W("ps5.memory",
+                        "commit totals after %llu runs, %llu MiB: allocate direct %llu us, map over %llu us (foreign check %llu, munmap %llu, map direct %llu), zero %llu us",
+                        static_cast<unsigned long long>(n.load()), static_cast<unsigned long long>(mb.load()), static_cast<unsigned long long>(alloc_us.load()),
+                        static_cast<unsigned long long>(map_us.load()), static_cast<unsigned long long>(g_mo_foreign_us.load()),
+                        static_cast<unsigned long long>(g_mo_munmap_us.load()), static_cast<unsigned long long>(g_mo_map_us.load()),
+                        static_cast<unsigned long long>(zero_us.load()));
         }
         for (uint64_t i = 0; i < count; ++i) {
             Chunk& c = chunk_of(r, chunk + i * kChunk);
