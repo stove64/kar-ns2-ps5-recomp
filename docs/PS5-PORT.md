@@ -332,3 +332,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   faults in a row on one granule (reason 4). The sound was reported gone in the same run; its startup log is the same as
   the run with sound (port opened, 6 ch mix to stereo, first buffer), so the sink now logs every 10 s: grains out, peak
   sample (0 = silence from the game), errors of sceAudioOutOutput, underruns, drops.
+
+### Run 1797483568: frame pacing (30 fps cap), n2den patch 14
+
+- Stadium match, no crash; the late-read handler recovered 4 reads. Heavy scenes took 22-35 ms a frame (median 32 ms, 95th percentile 55 ms in the stadium), so at 60 they presented in an uneven mix of 60/30/20 fps. Slow frames were the replay thread (264 of 265).
+- `[nvn] fps_cap` (`NXRT_NVN_FPS_CAP`, 0 = off) holds the game's rate to a cap; `launch.env` sets 30. Menus run at 30 too. Untested on the console.
+- n2den patch 14: `DetectGuestChange` stores the texture gate's `last_use_tick` only when it changed (n-detect was still ~0.74 us a call, 4.6 ms of a 940-draw frame). A guess at the cause (the store takes the cache line from the pre-hash thread), not measured; compare n-detect in the next run.
+- Pipeline waits (2,980 ms over 617 lookups, mostly before 230 s) come from lazy building: play the same route again and compare.

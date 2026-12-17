@@ -350,6 +350,14 @@ CHANGES = [
      "    }\n"
      "    poll_tsc = tsc;\n"
      "    const auto now = std::chrono::steady_clock::now();\n    const u64 presents = stats.presents.load(std::memory_order_relaxed);\n"),
+    # 14: DetectGuestChange stored the check clock into the texture gate's slot (a line the pre-hash thread reads) on every check, the
+    # same value most of the time: each store takes the line away from that thread. It stores only a changed value now.
+    ("src/video_core/renderer_vulkan/nvn/nvn_storage.cpp",
+     "        s.tex_gate.slot->last_use_tick.store(tick, std::memory_order_relaxed);\n",
+     "        // kar-ns2-ps5-recomp: a store of the value already there still takes the cache line from the pre-hash thread\n"
+     "        if (s.tex_gate.slot->last_use_tick.load(std::memory_order_relaxed) != tick) {\n"
+     "            s.tex_gate.slot->last_use_tick.store(tick, std::memory_order_relaxed);\n"
+     "        }\n"),
 ]
 
 
