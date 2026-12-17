@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cerrno>
 #include <cstring>
 #include <map>
@@ -282,7 +283,9 @@ bool back_private(const Region& r, uint64_t start, uint64_t end) {
         uint64_t run_end = chunk + kChunk;
         while (run_end < end && !chunk_backed(r, run_end)) run_end += kChunk;
         const uint64_t count = (run_end - chunk) / kChunk;
+        const auto t0 = std::chrono::steady_clock::now();
         const int64_t physical = allocate_direct(count);
+        const auto t1 = std::chrono::steady_clock::now();
         if (physical < 0) {
             SetLastError(ERROR_COMMITMENT_LIMIT);
             return false;
@@ -292,7 +295,20 @@ bool back_private(const Region& r, uint64_t start, uint64_t end) {
             SetLastError(ERROR_INVALID_ADDRESS);
             return false;
         }
+        const auto t2 = std::chrono::steady_clock::now();
         std::memset(reinterpret_cast<void*>(chunk), 0, run_end - chunk);
+        {
+            // kar-ns2-ps5-recomp: committing costs ~2.2 ms per MiB (the menu movie swap maps ~256 MiB per selection and the game stops
+            // for 0.75 s): say which step it is. Only runs of 8 MiB and more, after the first 20 s, 60 lines at most.
+            const auto t3 = std::chrono::steady_clock::now();
+            static const auto start = t0;
+            static std::atomic<int> logged{0};
+            const auto us = [](auto a, auto b) { return static_cast<long long>(std::chrono::duration_cast<std::chrono::microseconds>(b - a).count()); };
+            if (run_end - chunk >= (8u << 20) && us(start, t0) > 20000000 && us(t0, t3) >= 20000 && logged.fetch_add(1) < 60)
+                NXLOG_W("ps5.memory", "committed %llx+%llx in %lld us: allocate direct %lld, map %lld, zero %lld",
+                        static_cast<unsigned long long>(chunk), static_cast<unsigned long long>(run_end - chunk), us(t0, t3), us(t0, t1),
+                        us(t1, t2), us(t2, t3));
+        }
         for (uint64_t i = 0; i < count; ++i) {
             Chunk& c = chunk_of(r, chunk + i * kChunk);
             c.physical = physical + int64_t(i * kChunk);

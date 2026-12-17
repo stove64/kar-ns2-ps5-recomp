@@ -1112,7 +1112,8 @@ void map_physical_memory(::Ctx* c) {
         const auto t_end = std::chrono::steady_clock::now();
         const auto ms = [](auto d) { return static_cast<long long>(duration_cast<milliseconds>(d).count()); };
         static std::atomic<uint64_t> slow{0};
-        if (ms(t_end - t_in) >= 40 && slow.fetch_add(1) < 60)
+        static const auto first_map = t_in;   // the first 20 s (boot) map slowly too and would use up the lines
+        if (ms(t_end - t_in) >= 40 && ms(t_in - first_map) > 20000 && slow.fetch_add(1) < 60)
             NXLOG_W(kTag, "MapPhysicalMemory %llx+%llx took %lld ms: lock %lld, waiting for releases %lld (%zu queued), taking covers back %lld, mapping %lld",
                     U(addr), U(size), ms(t_end - t_in), ms(t_lock - t_in), ms(t_rel - t_lock), rel_queued, ms(t_take - t_rel),
                     ms(t_end - t_take));

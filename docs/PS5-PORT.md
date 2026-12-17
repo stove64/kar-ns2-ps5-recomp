@@ -384,3 +384,8 @@ queue; they now wait only for releases that touch their own range (`release_wait
 waits for the whole queue once before the 3 s memory wait. MapPhysicalMemory logs `MapPhysicalMemory ... took N ms: lock, waiting
 for releases, taking covers back, mapping` for any call of 40 ms or more (60 lines at most), so the next menu run shows whether
 this was the stall (waiting for releases large) or something else (another column large).
+
+Run 1797497112 (range-aware release wait): the freeze stayed (0.73-0.83 s per press), so the release queue was not it ("waiting for
+releases 0 (0 queued)" in every logged map). MapPhysicalMemory's own mapping time is linear in size, ~2.25 ms/MiB (32 MiB 70 ms, 64 MiB
+144 ms, 128 MiB 291 ms), and a movie swap maps ~256 MiB, which is the stall. The compat layer's back_private (allocate direct memory,
+map it over the reservation, memset) now logs which of the three steps costs it, for runs of 8 MiB and more after the first 20 s.
