@@ -358,6 +358,30 @@ CHANGES = [
      "        if (s.tex_gate.slot->last_use_tick.load(std::memory_order_relaxed) != tick) {\n"
      "            s.tex_gate.slot->last_use_tick.store(tick, std::memory_order_relaxed);\n"
      "        }\n"),
+    # 15: EDEN_NX2_NVN_SKIP_ZONLY_WIDTH=<w> skips every depth-only draw into a w x (w*9/16) target before its pipeline and descriptors
+    # are built. City Trial renders its scene at 640x360 and about 100 of a stadium frame's ~900 draws are the depth prepass for it
+    # (run 1797490754 draw trace); the main pass writes depth too, so only later draws that test depth EQUAL could differ.
+    ("src/video_core/renderer_vulkan/nvn/nvn_draw.cpp",
+     "    if (mode == 14) {\n        ++counters.draws_skipped;\n        host->HostUnsupported(\"Draw\", \"tessellation patches are not supported\");\n        return false;\n    }\n",
+     "    if (mode == 14) {\n        ++counters.draws_skipped;\n        host->HostUnsupported(\"Draw\", \"tessellation patches are not supported\");\n        return false;\n    }\n"
+     "    // kar-ns2-ps5-recomp: skip the depth prepass of the low-resolution scene (EDEN_NX2_NVN_SKIP_ZONLY_WIDTH, 0 = off)\n"
+     "    {\n"
+     "        static const u32 zonly_width = [] {\n"
+     "            const char* const v = std::getenv(\"EDEN_NX2_NVN_SKIP_ZONLY_WIDTH\");\n"
+     "            return v != nullptr ? static_cast<u32>(std::strtoul(v, nullptr, 10)) : 0u;\n"
+     "        }();\n"
+     "        if (zonly_width != 0 && depth_target.texture && depth_target.texture->storage) {\n"
+     "            const VkExtent3D& e = depth_target.texture->storage->extent;\n"
+     "            bool any_color = false;\n"
+     "            for (u32 slot = 0; slot < color_target_count; ++slot) {\n"
+     "                any_color = any_color || color_targets[slot].texture != nullptr;\n"
+     "            }\n"
+     "            if (!any_color && e.width == zonly_width && e.height * 16 == e.width * 9) {\n"
+     "                ++counters.draws_skipped;\n"
+     "                return false;\n"
+     "            }\n"
+     "        }\n"
+     "    }\n"),
 ]
 
 

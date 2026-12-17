@@ -347,3 +347,5 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - The 640x360 draws are real meshes (600-12,000 vertices, depth test+write). Top groups: vs d0fdbbaa (~75 a frame with four fragment shaders).
 - Depth-only prepass: ~100 draws a frame (depth func GEQUAL, reversed Z). 188 later draws use depth func EQUAL, which may depend on prepass depth; skipping the prepass is untested.
 - The temporary `EDEN_NX2_NVN_DRAWLOG` line is removed from launch.env again.
+
+- n2den patch 15 + `EDEN_NX2_NVN_SKIP_ZONLY_WIDTH=640` (launch.env, experiment): depth-only draws into a 640x360 target are skipped in PrepareDraw, before the pipeline and descriptors are built. Expected ~10% of draws. Watch for vanished or flickering objects (188 draws a frame test depth EQUAL). Untested on the console.
