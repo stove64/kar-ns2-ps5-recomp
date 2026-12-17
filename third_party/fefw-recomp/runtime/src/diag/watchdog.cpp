@@ -5,6 +5,7 @@
 // "dump_threads" request file next to the exe.
 #include <windows.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -17,6 +18,11 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#if defined(NXRT_PS5)
+#include <pthread.h>
+#include <signal.h>
+#include <ucontext.h>
+#endif
 
 #include "nxrt/config.h"
 #include "nxrt/diag.h"
@@ -407,6 +413,102 @@ void stall_sampler() {
 
 void diag_arm_stall_sample(unsigned ms) { g_sample_until_ms.store(steady_ms() + static_cast<int64_t>(ms), std::memory_order_relaxed); }
 
+
+// ---- sampling profiler (kar-ns2-ps5-recomp) ----------------------------------------------------------------------------------
+// [diag] profile_us (NXRT_DIAG_PROFILE_US, default 0 = off): every that many microseconds a helper thread sends SIGUSR2 to the thread
+// that registered through nxrt_diag_profile_register (the NVN-HLE replay thread, which records every draw); the signal handler stores the
+// interrupted instruction and the two return addresses above it (frame-pointer chain, kept inside the thread's own stack). Every 15 s
+// the hottest addresses of the window are logged ("prof:" interrupted instruction, "profc:" its caller, "profd:" the caller's caller);
+// tools/ps5/scripts/symbolize.sh names them. The replay thread's waits (nothing to record) show up as addresses in the kernel library.
+#if defined(NXRT_PS5)
+namespace {
+struct ProfSample { uint64_t rip, c1, c2; };
+constexpr size_t kProfRing = 1u << 16;
+ProfSample g_prof_ring[kProfRing];
+std::atomic<uint64_t> g_prof_head{0};
+std::atomic<uint64_t> g_prof_top{0};      // highest stack address of the sampled thread the handler may read (its registering frame)
+pthread_t g_prof_thread;
+std::atomic<bool> g_prof_have{false};
+
+void prof_handler(int, siginfo_t*, void* raw) {
+    auto* uc = static_cast<ucontext_t*>(raw);
+    const uint64_t rip = uc->uc_mcontext.mc_rip;
+    const uint64_t rsp = uc->uc_mcontext.mc_rsp;
+    const uint64_t top = g_prof_top.load(std::memory_order_relaxed);
+    uint64_t bp = uc->uc_mcontext.mc_rbp, c1 = 0, c2 = 0;
+    // a frame pointer is trusted only when it lies in [rsp, top) and is 8-aligned: a function that uses rbp as a general register cannot send the read elsewhere
+    const auto ok = [&](uint64_t p, uint64_t lo) { return p >= lo && p + 16 <= top && (p & 7) == 0; };
+    if (ok(bp, rsp)) {
+        c1 = reinterpret_cast<const uint64_t*>(bp)[1];
+        const uint64_t next = reinterpret_cast<const uint64_t*>(bp)[0];
+        if (ok(next, bp + 16)) c2 = reinterpret_cast<const uint64_t*>(next)[1];
+    }
+    const uint64_t i = g_prof_head.fetch_add(1, std::memory_order_relaxed);
+    g_prof_ring[i & (kProfRing - 1)] = ProfSample{rip, c1, c2};
+}
+
+void prof_log_top(const char* tag, std::unordered_map<uint64_t, uint32_t>& hist, size_t n) {
+    std::vector<std::pair<uint32_t, uint64_t>> v;
+    v.reserve(hist.size());
+    for (auto& [a, c] : hist) if (a) v.emplace_back(c, a);
+    std::sort(v.begin(), v.end(), [](auto& x, auto& y) { return x.first > y.first; });
+    for (size_t i = 0; i < v.size() && i < n; ++i)
+        NXLOG_W("watchdog", "%s 0x%llx %u", tag, static_cast<unsigned long long>(v[i].second), v[i].first);
+    hist.clear();
+}
+
+void prof_sampler(int64_t period_us) {
+    struct sigaction sa{};
+    sa.sa_sigaction = prof_handler;
+    sa.sa_flags = SA_SIGINFO | SA_RESTART;
+    sigemptyset(&sa.sa_mask);
+    sigaction(SIGUSR2, &sa, nullptr);
+    std::unordered_map<uint64_t, uint32_t> h0, h1, h2;
+    uint64_t tail = 0;
+    int windows = 0;
+    auto next = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    for (;;) {
+        if (g_prof_have.load(std::memory_order_acquire)) pthread_kill(g_prof_thread, SIGUSR2);
+        std::this_thread::sleep_for(std::chrono::microseconds(period_us));
+        const uint64_t head = g_prof_head.load(std::memory_order_relaxed);
+        const uint64_t upto = head > 0 ? head - 1 : 0;   // the newest slot may still be being written
+        if (upto > tail + kProfRing) tail = upto - kProfRing;
+        for (; tail < upto; ++tail) {
+            const ProfSample& s = g_prof_ring[tail & (kProfRing - 1)];
+            ++h0[s.rip];
+            if (s.c1) ++h1[s.c1];
+            if (s.c2) ++h2[s.c2];
+        }
+        if (std::chrono::steady_clock::now() >= next) {
+            next += std::chrono::seconds(15);
+            if (windows++ < 80 && !h0.empty()) {
+                uint64_t n = 0;
+                for (auto& [a, c] : h0) n += c;
+                NXLOG_W("watchdog", "prof: window %d, %llu samples", windows, static_cast<unsigned long long>(n));
+                prof_log_top("prof:", h0, 48);
+                prof_log_top("profc:", h1, 40);
+                prof_log_top("profd:", h2, 32);
+            }
+            h0.clear(); h1.clear(); h2.clear();
+        }
+    }
+}
+}  // namespace
+#endif
+
+extern "C" void nxrt_diag_profile_register(const char* name) {
+#if defined(NXRT_PS5)
+    if (g_prof_have.load(std::memory_order_acquire)) return;   // the first registration only (the replay thread)
+    int local = 0;
+    g_prof_top.store(reinterpret_cast<uint64_t>(&local), std::memory_order_relaxed);   // frames above this one are not read
+    g_prof_thread = pthread_self();
+    g_prof_have.store(true, std::memory_order_release);
+    NXLOG_I("watchdog", "profiler: sampling thread %s", name ? name : "?");
+#else
+    (void)name;
+#endif
+}
+
 void watchdog_start(const WatchdogOptions& opt) {
     Control& c = control();
     std::lock_guard<std::mutex> g(c.ctl);
@@ -434,6 +536,12 @@ void watchdog_start(const WatchdogOptions& opt) {
         std::thread([] { stall_sampler(); }).detach();
         NXLOG_I("watchdog", "stall sampler on: samples every thread for 1.5 s after each controller press");
     }
+#if defined(NXRT_PS5)
+    if (const int64_t us = config_get_int("diag", "profile_us", 0); us >= 100) {
+        std::thread([us] { prof_sampler(us); }).detach();
+        NXLOG_I("watchdog", "profiler on: the replay thread is sampled every %lld us", static_cast<long long>(us));
+    }
+#endif
 }
 
 void watchdog_stop() {

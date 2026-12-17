@@ -399,3 +399,9 @@ settings in handheld; the pad path may change too). The menu freeze is parked at
 
 Handheld test (2026-12-17): the picture is zoomed in with handheld mode, also with `NXRT_AM_RESOLUTION=1920x1080` (photo from the user: the main menu cropped at
 all edges). The reported display size was not the cause (or not all of it); the game lays out differently in handheld. Dropped; docked stays.
+
+Sampling profiler (2026-12-17): `NXRT_DIAG_PROFILE_US=1000` in launch.env. The replay thread registers itself (patch 17 in patch_n2den.py, a weak call to
+`nxrt_diag_profile_register`), a helper thread in watchdog.cpp sends SIGUSR2 to it every period, and the handler stores RIP and two return addresses
+from the frame-pointer chain (read only inside the thread's own stack, between rsp and the registering frame). Every 15 s the hottest addresses of the
+window are logged as `prof:` (instruction), `profc:` (its caller) and `profd:` (caller's caller). Name them with
+`docker compose run --rm --entrypoint bash kar-ps5 /repo/tools/ps5/scripts/symbolize.sh <addresses>` from tools\ps5 (no rebuild in between).

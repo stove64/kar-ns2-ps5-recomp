@@ -403,6 +403,13 @@ CHANGES = [
      "        if (storage.last_used_seq != flight.seq) {\n            storage.last_used_seq = flight.seq;\n        }\n"
      "        if (storage.last_used_present != presents) {\n            storage.last_used_present = presents;\n        }\n    }\n"
      "    bool HostNeedsCommands(Storage& storage, bool will_overwrite) override {\n"),
+    # kar-ns2-ps5-recomp: the replay thread tells the runtime's sampling profiler ([diag] profile_us) which thread to sample
+    ("src/video_core/renderer_vulkan/nvn/nvn_context.cpp",
+     "        Common::SetCurrentThreadName(\"NvnReplay\");\n        ReplayMain();\n",
+     "        Common::SetCurrentThreadName(\"NvnReplay\");\n"
+     "        {\n            void nxrt_prof_register(const char*) __asm__(\"nxrt_diag_profile_register\") __attribute__((weak));\n"
+     "            if (nxrt_prof_register) nxrt_prof_register(\"NvnReplay\");\n        }\n"
+     "        ReplayMain();\n"),
 ]
 
 
