@@ -422,3 +422,10 @@ so the 70 % wait is the replay thread idle at the top of its loop, not blocked i
 the loop and includes that idle time: it was never a busy time, and "the recording thread takes 32 ms a frame" was a misreading. The busy phases (op-draw
 ~13-19 ms, op-dispatch ~5 ms per frame) and the profile (27-30 % busy) still disagree, so the profiler now also logs `profcpu:` per window: the replay thread's
 CPU time (clock_gettime in the signal handler) and the whole process's CPU time, against wall time. The console gives games 6 physical cores (14 logical).
+
+Profiler, fourth run (1797533270): the replay thread's own CPU clock (clock_gettime(CLOCK_THREAD_CPUTIME_ID) in the handler) says 65-80 % of wall time in the stadium
+(22-33 fps), matching the phase timers; the whole-process CPU clock returns wall time (1.00 in every window), useless. The 1 kHz sample COUNTS are biased
+(signals are delivered at syscall returns, coalesced while the thread is descheduled), so shares from them are rough: busy stacks are flat, hottest
+inclusive: texture-change detection (StorageNeedsCommands / DetectGuestChange ~20-25 %), PrepareOutsidePass ~26 %, PrepareDraw/ResolvePipeline/GetGraphics
+~15 %, BuildDescriptors, Dispatch. The phase timers (rdtsc, reliable) agree: n-all 5.9 ms, outside-pass 7.3, build-desc 5.6, resolve-pipeline 2.2 of ~25 busy ms a frame.
+launch.env: frame stats CSV, profiler, GPU profile and replay phase timers are commented out for a clean-speed run (they cost a few percent themselves).
