@@ -390,6 +390,18 @@ void sample_npad(HidState& s, uint8_t* host, uint32_t idx, const InputSnapshot& 
             static uint32_t n = 0, bad_seen = 0, bad_logged = 0;
             static uint64_t next_bad_ns = 0;
             ++n;
+            // Every change of the button word (400 lines at most): lets a stall in the frame log be matched to a press.
+            static uint64_t last_buttons = 0;
+            static uint32_t changes_logged = 0;
+            const uint64_t buttons_now = in.buttons | stick_buttons(in.left, in.right);
+            if (buttons_now != last_buttons) {
+                if (changes_logged < 400) {
+                    ++changes_logged;
+                    NXLOG_W("hid", "pad %u buttons %llx -> %llx", idx, static_cast<unsigned long long>(last_buttons),
+                            static_cast<unsigned long long>(buttons_now));
+                }
+                last_buttons = buttons_now;
+            }
             if (bad) {
                 ++bad_seen;
                 const uint64_t now = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(

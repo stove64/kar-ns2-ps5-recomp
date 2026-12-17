@@ -358,3 +358,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 
 - Per-draw storage checks (StorageNeedsCommands, ~6,000 a stadium frame, ~1 us each, most repeats inside one submission): DetectGuestChange tests "already checked this submission" first, and last_used_seq / last_used_present are stored only when they change. Behaviour is unchanged; expected gain is small (a few %). Compare n-all / n-detect / o-images in the next phase log (run 1797483568, 940 draws: o-images 6.3 ms, n-all 6.1, n-detect 4.6).
 - A real memo ("this storage needs nothing this submission") is not safe to add blind: its answer depends on write_gen, force_upload, contents_valid, force_check, scale_state and sync_gen, which are changed at ~85 places. Within one submission DetectGuestChange is already idempotent; what can change the answer is a GPU write into the same pool (pool_gen_seen vs index.write_gen).
+
+### Menu hitches (run 1797493590, framestats.csv, 108 s)
+
+- Two kinds. (1) About every 3-4 s a pair of frames: ~25-60 ms with only 4-6 ms of renderer time (game side), then ~27 ms with replay_exec 13-15 ms and raw_table ~7 ms (the renderer rebuilding its raw memory table). (2) ~700 ms (666-783 ms, near constant) gaps between presents: at the click past the achievements screen, then about every 9.8 s, then every 1.3-1.6 s from 72 s (submenus). In these no renderer cause is above 6 ms and the game submitted no frame; the menu film player runs normally through them.
+- hid.cpp now logs every button change (400 lines at most) so stalls can be matched to presses.
