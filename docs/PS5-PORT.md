@@ -340,3 +340,10 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - Run 1797484649: GPU busy 12-21 ms of 26-51 ms frames, so lowering the resolution would not help; the replay thread is the limit.
 - n2den patch 14: `DetectGuestChange` stores the texture gate's `last_use_tick` only when it changed (n-detect was still ~0.74 us a call, 4.6 ms of a 940-draw frame). A guess at the cause (the store takes the cache line from the pre-hash thread), not measured; compare n-detect in the next run.
 - Pipeline waits (2,980 ms over 617 lookups, mostly before 230 s) come from lazy building: play the same route again and compare.
+
+### Draw trace (run 1797490754, frames 121-5161, eden_log cut at 100 MiB)
+
+- Heavy City Trial frames: 700-990 draws, 120+ passes, 120-130 compute dispatches. The scene is rendered at 640x360 (`z:` and `c0:` targets, ~710 draws, ~70 passes of 7-16 draws on one colour target, ~100 in depth-only passes) and upscaled to 1920x1080; only ~43 draws are at 1080p. Lowering the resolution cannot cut draws.
+- The 640x360 draws are real meshes (600-12,000 vertices, depth test+write). Top groups: vs d0fdbbaa (~75 a frame with four fragment shaders).
+- Depth-only prepass: ~100 draws a frame (depth func GEQUAL, reversed Z). 188 later draws use depth func EQUAL, which may depend on prepass depth; skipping the prepass is untested.
+- The temporary `EDEN_NX2_NVN_DRAWLOG` line is removed from launch.env again.
