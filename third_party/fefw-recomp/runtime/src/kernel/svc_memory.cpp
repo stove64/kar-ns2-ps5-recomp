@@ -11,6 +11,7 @@
 #include <cstring>
 #include <functional>
 #include <deque>
+#include <iterator>
 #include <map>
 #include <chrono>
 #include <condition_variable>
@@ -182,6 +183,7 @@ std::mutex g_rel_mu;
 std::condition_variable g_rel_cv, g_rel_done_cv;
 std::vector<uint64_t> g_rel_queue;   // granule bases to release
 bool g_rel_busy = false;             // the thread holds a batch taken off the queue
+std::map<uint64_t, uint64_t> g_rel_pending;   // base -> size of every release queued or in flight (g_rel_mu); a map waits only for its own range
 
 void quarantine_add(uint64_t g);   // below: a released granule is covered for a moment (PS5)
 
@@ -196,21 +198,31 @@ void release_thread() {
             batch.swap(g_rel_queue);
             g_rel_busy = true;
         }
-        for (uint64_t g : batch) {
+        size_t done = 0;
+        auto retire = [&](size_t upto) {   // the releases batch[done, upto) are over: a map of their range may go on
+            std::lock_guard lk(g_rel_mu);
+            for (; done < upto; ++done) g_rel_pending.erase(batch[done]);
+            g_rel_done_cv.notify_all();
+        };
+        for (size_t i = 0; i < batch.size(); ++i) {
+            const uint64_t g = batch[i];
             if (!VirtualFree(reinterpret_cast<void*>(g), 0, MEM_RELEASE))
                 NXLOG_E(kTag, "UnmapPhysicalMemory: releasing %llx failed, error %lu", U(g), static_cast<unsigned long>(GetLastError()));
             else
                 quarantine_add(g);
+            if (i + 1 - done >= 16) retire(i + 1);
         }
+        retire(batch.size());
         batch.clear();
     }
 }
 
-void release_later(uint64_t g) {
+void release_later(uint64_t g, uint64_t size) {
     static std::once_flag once;
     std::call_once(once, [] { std::thread(release_thread).detach(); });
     std::lock_guard lk(g_rel_mu);
     g_rel_queue.push_back(g);
+    g_rel_pending[g] = size;
     g_rel_cv.notify_one();
 }
 
@@ -218,6 +230,21 @@ void release_later(uint64_t g) {
 void release_wait() {
     std::unique_lock lk(g_rel_mu);
     g_rel_done_cv.wait(lk, [] { return g_rel_queue.empty() && !g_rel_busy; });
+}
+
+// Returns once no queued release touches [lo, hi). A map used to wait for the whole queue: after the menu movie's decoder buffers went
+// (some thousand granules, each a VirtualFree and a scratch cover on the console) the next movie's allocation sat in that wait for
+// ~0.7 s, the freeze on every menu selection (runs 1797494466..1797496353). Releases elsewhere do not matter to this range.
+bool release_pending_in(uint64_t lo, uint64_t hi) {   // g_rel_mu held
+    auto it = g_rel_pending.upper_bound(lo);
+    if (it != g_rel_pending.begin() && std::prev(it)->first + std::prev(it)->second > lo) return true;
+    return it != g_rel_pending.end() && it->first < hi;
+}
+size_t release_wait_range(uint64_t lo, uint64_t hi) {   // returns how many releases were queued when it started (log)
+    std::unique_lock lk(g_rel_mu);
+    const size_t n = g_rel_pending.size();
+    g_rel_done_cv.wait(lk, [&] { return !release_pending_in(lo, hi); });
+    return n;
 }
 
 #if defined(NXRT_PS5)
@@ -358,6 +385,8 @@ void quarantine_take(uint64_t, uint64_t) {}
 bool commit_or_wait(uint64_t a, uint64_t size) {
     if (VirtualAlloc(reinterpret_cast<void*>(a), static_cast<SIZE_T>(size), MEM_COMMIT, PAGE_READWRITE)) return true;
 #if defined(NXRT_PS5)
+    release_wait();   // maps no longer wait for the whole release queue: the memory may only be on its way back
+    if (VirtualAlloc(reinterpret_cast<void*>(a), static_cast<SIZE_T>(size), MEM_COMMIT, PAGE_READWRITE)) return true;
     static std::atomic<uint64_t> waits{0};
     const auto start = std::chrono::steady_clock::now();
     for (int i = 0; i < 60; ++i) {
@@ -382,7 +411,7 @@ bool commit_or_wait(uint64_t a, uint64_t size) {
 bool alias_alloc(uint64_t addr, uint64_t size) {
     const uint64_t base = addr & ~(mem::kAllocGranularity - 1);
     const uint64_t end = (addr + size + mem::kAllocGranularity - 1) & ~(mem::kAllocGranularity - 1);
-    release_wait();   // a granule unmapped just before may still be reserved
+    release_wait_range(base, end);   // a granule unmapped just before may still be reserved
     quarantine_take(base, end);
     void* p = VirtualAlloc(reinterpret_cast<void*>(base), static_cast<SIZE_T>(end - base), MEM_RESERVE, PAGE_READWRITE);
     if (!p) return false;
@@ -946,10 +975,16 @@ void map_physical_memory(::Ctx* c) {
         fail(c, "MapPhysicalMemory", kernel::kInvalidSize, addr, size, 0);
         return;
     }
+    const auto t_in = std::chrono::steady_clock::now();
     std::lock_guard lk(g_mu);
-    release_wait();   // under g_mu, so no unmap queues more meanwhile: granules unmapped before are free on the host again
+    const auto t_lock = std::chrono::steady_clock::now();
     const uint64_t end = addr + size;
+    // under g_mu, so no unmap queues more meanwhile: the granules of this range unmapped before are free on the host again (the rest
+    // of the release queue goes on behind: release_wait_range)
+    const size_t rel_queued = release_wait_range(addr & ~(kGranule - 1), (end + kGranule - 1) & ~(kGranule - 1));
+    const auto t_rel = std::chrono::steady_clock::now();
     quarantine_take(addr, end);   // freed granules still covered (PS5) are taken back before anything here reserves them
+    const auto t_take = std::chrono::steady_clock::now();
     if (end < addr || !in_map_region(addr, size)) {
         fail(c, "MapPhysicalMemory (outside the map region)", kernel::kInvalidMemoryState, addr, size, 0);
         return;
@@ -1070,6 +1105,18 @@ void map_physical_memory(::Ctx* c) {
     }
     NXLOG_D(kTag, "MapPhysicalMemory(addr %llx, size %llx)", U(addr), U(size));
 #if defined(NXRT_PS5)
+    {
+        // A map that takes long is the guest thread's stall: say where the time went (the menu freeze, 0.7 s per selection).
+        using std::chrono::duration_cast;
+        using std::chrono::milliseconds;
+        const auto t_end = std::chrono::steady_clock::now();
+        const auto ms = [](auto d) { return static_cast<long long>(duration_cast<milliseconds>(d).count()); };
+        static std::atomic<uint64_t> slow{0};
+        if (ms(t_end - t_in) >= 40 && slow.fetch_add(1) < 60)
+            NXLOG_W(kTag, "MapPhysicalMemory %llx+%llx took %lld ms: lock %lld, waiting for releases %lld (%zu queued), taking covers back %lld, mapping %lld",
+                    U(addr), U(size), ms(t_end - t_in), ms(t_lock - t_in), ms(t_rel - t_lock), rel_queued, ms(t_take - t_rel),
+                    ms(t_end - t_take));
+    }
     if (phys_log_due(g_map_calls))
         NXLOG_I(kTag, "MapPhysicalMemory #%llu: %llx+%llx", U(g_map_calls.load(std::memory_order_relaxed)), U(addr), U(size));
 #endif
@@ -1129,14 +1176,15 @@ void unmap_physical_memory(::Ctx* c) {
                 VirtualFree(reinterpret_cast<void*>(g), static_cast<SIZE_T>(kGranule), MEM_DECOMMIT);
                 WwRun& run = g_runs[rb];
                 if (run.live > 0) --run.live;
+                const uint64_t rsz = run.size;
                 if (run.live == 0) {
                     for (uint64_t x = rb; x < rb + run.size; x += kGranule) g_run_of.erase(x);
                     g_runs.erase(rb);
-                    if (defer) release_later(rb);
+                    if (defer) release_later(rb, rsz);
                     else VirtualFree(reinterpret_cast<void*>(rb), 0, MEM_RELEASE);
                 }
             } else if (defer) {
-                release_later(g);   // the host reservation goes on the release thread
+                release_later(g, kGranule);   // the host reservation goes on the release thread
             } else {
                 if (VirtualFree(reinterpret_cast<void*>(g), 0, MEM_RELEASE)) quarantine_add(g);
             }

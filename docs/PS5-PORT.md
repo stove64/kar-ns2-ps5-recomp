@@ -373,3 +373,14 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - Run 1797495065: the stall sampler printed nothing. diag_frame_tick() is only called from the old nvn_present.cpp, so on the console the watchdog's frame count stays 0 (which is also why its FREEZE line fires once at 10 s on every boot). The sampler is now armed by a controller press (hid.cpp -> diag_arm_stall_sample(1500)) and logs main's fn, lr and host import every change or 250 ms for 1.5 s.
 
 - Run 1797495681: the press-armed sampler worked, but the thread diag calls "main" is the parked process thread: it sits in nn::os::WaitThread (from main+0xe8caa0) through every window, stalls or not. The sampler now watches every thread and logs one that stays in the same host import (or the same lifted function) for 150 ms, with how long it has been there; the parked "main" is skipped.
+
+## Menu freeze on every selection (runs 1797494466 .. 1797496353)
+
+Each press of the menu's d-pad swaps the background movie: the old decoder is finalized, its buffers are unmapped (thousands of
+64 KiB granules; each one is a VirtualFree plus a scratch cover on the console, done by the release thread), and the loader thread
+(guest-132) then calls `nn::os::AllocateMemoryPages` for the next movie. The stall sampler showed that thread inside that call for
+0.5-0.7 s after every press while no frame was presented. MapPhysicalMemory (and alias_alloc) used to wait for the WHOLE release
+queue; they now wait only for releases that touch their own range (`release_wait_range`, `g_rel_pending`). A failed commit still
+waits for the whole queue once before the 3 s memory wait. MapPhysicalMemory logs `MapPhysicalMemory ... took N ms: lock, waiting
+for releases, taking covers back, mapping` for any call of 40 ms or more (60 lines at most), so the next menu run shows whether
+this was the stall (waiting for releases large) or something else (another column large).
