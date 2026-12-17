@@ -23,6 +23,7 @@
 #if defined(NXRT_PS5)
 #include <pthread.h>
 #include <signal.h>
+#include <time.h>
 #include <ucontext.h>
 #endif
 
@@ -425,7 +426,7 @@ void diag_arm_stall_sample(unsigned ms) { g_sample_until_ms.store(steady_ms() + 
 #if defined(NXRT_PS5)
 namespace {
 constexpr int kProfDepth = 8;   // return addresses kept above the interrupted instruction
-struct ProfSample { uint64_t rip, c[kProfDepth]; };
+struct ProfSample { uint64_t rip, c[kProfDepth]; int64_t cpu_ns; };   // cpu_ns: the thread's own CPU time at the sample (-1: no clock)
 constexpr size_t kProfRing = 1u << 16;
 ProfSample g_prof_ring[kProfRing];
 std::atomic<uint64_t> g_prof_head{0};
@@ -441,6 +442,10 @@ void prof_handler(int, siginfo_t*, void* raw) {
     uint64_t bp = uc->uc_mcontext.mc_rbp;
     ProfSample smp{};
     smp.rip = rip;
+    {
+        timespec ts;
+        smp.cpu_ns = clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0 ? static_cast<int64_t>(ts.tv_sec) * 1000000000ll + ts.tv_nsec : -1;
+    }
     // a frame pointer is trusted only when it lies in [rsp, top) and is 8-aligned: a function that uses rbp as a general register cannot send the read elsewhere
     const auto ok = [&](uint64_t p, uint64_t lo) { return p >= lo && p + 16 <= top && (p & 7) == 0; };
     uint64_t lo = rsp;
@@ -503,6 +508,13 @@ void prof_sampler(int64_t period_us) {
     std::map<std::array<uint64_t, kProfDepth + 1>, uint32_t> stacks;   // whole stacks of the window (leaf first)
     uint64_t tail = 0;
     int windows = 0;
+    int64_t cpu_first = -1, cpu_last = -1;   // the replay thread's CPU time at the first and last sample of the window
+    const auto proc_ns = [] {
+        timespec ts;
+        return clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) == 0 ? static_cast<int64_t>(ts.tv_sec) * 1000000000ll + ts.tv_nsec : int64_t{-1};
+    };
+    int64_t proc_start = proc_ns();
+    auto win_start = std::chrono::steady_clock::now();
     auto next = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     for (;;) {
         if (g_prof_have.load(std::memory_order_acquire)) pthread_kill(g_prof_thread, SIGUSR2);
@@ -512,6 +524,10 @@ void prof_sampler(int64_t period_us) {
         if (upto > tail + kProfRing) tail = upto - kProfRing;
         for (; tail < upto; ++tail) {
             const ProfSample& s = g_prof_ring[tail & (kProfRing - 1)];
+            if (s.cpu_ns >= 0) {
+                if (cpu_first < 0) cpu_first = s.cpu_ns;
+                cpu_last = s.cpu_ns;
+            }
             ++h0[s.rip];
             if (s.c[0]) ++h1[s.c[0]];
             if (s.c[1]) ++h2[s.c[1]];
@@ -526,12 +542,20 @@ void prof_sampler(int64_t period_us) {
                 uint64_t n = 0;
                 for (auto& [a, c] : h0) n += c;
                 NXLOG_W("watchdog", "prof: window %d, %llu samples", windows, static_cast<unsigned long long>(n));
+                const int64_t proc_now = proc_ns();
+                const long long wall_ms = static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - win_start).count());
+                NXLOG_W("watchdog", "profcpu: window %d: replay thread %lld ms of CPU in %lld ms of wall time, whole process %lld ms",
+                        windows, cpu_last >= 0 ? static_cast<long long>((cpu_last - cpu_first) / 1000000) : -1ll, wall_ms,
+                        proc_now >= 0 && proc_start >= 0 ? static_cast<long long>((proc_now - proc_start) / 1000000) : -1ll);
                 prof_log_top("prof:", h0, 48);
                 prof_log_top("profc:", h1, 40);
                 prof_log_top("profd:", h2, 32);
                 prof_log_stacks(stacks, 30);
             }
             h0.clear(); h1.clear(); h2.clear(); stacks.clear();
+            cpu_first = cpu_last = -1;
+            proc_start = proc_ns();
+            win_start = std::chrono::steady_clock::now();
         }
     }
 }

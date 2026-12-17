@@ -416,3 +416,9 @@ Profiler, second run (1797531503, offsets right): of the replay thread's samples
 TrimStorageCache, StreamScheduler::Pump, PipelineCache::GetGraphics, ProcessPresent. The phase timers say the thread is busy in `record` 19-26 ms of every
 ~35 ms frame, so most of that wait is INSIDE recording: the replay thread blocks on another thread while it records. The profiler now keeps 8 return
 addresses and logs the 30 commonest whole stacks per window (`stack: <count> e<offset> ... L<lib address>`), to show which call waits.
+
+Profiler, third run (1797532457): the wait stacks end at ReplayMain's own loop (`cv::wait` called from 0x1fcc7651, the same function the busy stacks bottom out in),
+so the 70 % wait is the replay thread idle at the top of its loop, not blocked inside a recording. The phase timer `record` has 11 calls per 10 s, i.e. it spans
+the loop and includes that idle time: it was never a busy time, and "the recording thread takes 32 ms a frame" was a misreading. The busy phases (op-draw
+~13-19 ms, op-dispatch ~5 ms per frame) and the profile (27-30 % busy) still disagree, so the profiler now also logs `profcpu:` per window: the replay thread's
+CPU time (clock_gettime in the signal handler) and the whole process's CPU time, against wall time. The console gives games 6 physical cores (14 logical).
