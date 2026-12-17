@@ -447,13 +447,23 @@ void prof_handler(int, siginfo_t*, void* raw) {
     g_prof_ring[i & (kProfRing - 1)] = ProfSample{rip, c1, c2};
 }
 
+extern "C" const char __ehdr_start[];   // the linker's start of the loaded image: symbolize.sh takes offsets from it
+
+// An address inside the image is logged as its offset (the form symbolize.sh reads, "eboot.bin+0x..."), any other (the system libraries) as
+// "lib 0x<address>". The first profile of run 1797530640 logged raw addresses and every name came out wrong.
 void prof_log_top(const char* tag, std::unordered_map<uint64_t, uint32_t>& hist, size_t n) {
+    const uint64_t base = reinterpret_cast<uint64_t>(__ehdr_start);
     std::vector<std::pair<uint32_t, uint64_t>> v;
     v.reserve(hist.size());
     for (auto& [a, c] : hist) if (a) v.emplace_back(c, a);
     std::sort(v.begin(), v.end(), [](auto& x, auto& y) { return x.first > y.first; });
-    for (size_t i = 0; i < v.size() && i < n; ++i)
-        NXLOG_W("watchdog", "%s 0x%llx %u", tag, static_cast<unsigned long long>(v[i].second), v[i].first);
+    for (size_t i = 0; i < v.size() && i < n; ++i) {
+        const uint64_t a = v[i].second;
+        if (a >= base && a - base < 0x40000000ull)
+            NXLOG_W("watchdog", "%s eboot.bin+0x%llx %u", tag, static_cast<unsigned long long>(a - base), v[i].first);
+        else
+            NXLOG_W("watchdog", "%s lib 0x%llx %u", tag, static_cast<unsigned long long>(a), v[i].first);
+    }
     hist.clear();
 }
 
@@ -503,7 +513,7 @@ extern "C" void nxrt_diag_profile_register(const char* name) {
     g_prof_top.store(reinterpret_cast<uint64_t>(&local), std::memory_order_relaxed);   // frames above this one are not read
     g_prof_thread = pthread_self();
     g_prof_have.store(true, std::memory_order_release);
-    NXLOG_I("watchdog", "profiler: sampling thread %s", name ? name : "?");
+    NXLOG_I("watchdog", "profiler: sampling thread %s (image starts at %p)", name ? name : "?", static_cast<const void*>(__ehdr_start));
 #else
     (void)name;
 #endif

@@ -405,3 +405,8 @@ Sampling profiler (2026-12-17): `NXRT_DIAG_PROFILE_US=1000` in launch.env. The r
 from the frame-pointer chain (read only inside the thread's own stack, between rsp and the registering frame). Every 15 s the hottest addresses of the
 window are logged as `prof:` (instruction), `profc:` (its caller) and `profd:` (caller's caller). Name them with
 `docker compose run --rm --entrypoint bash kar-ps5 /repo/tools/ps5/scripts/symbolize.sh <addresses>` from tools\ps5 (no rebuild in between).
+
+Profiler, first run (1797530640): it works (13.3k samples per 15 s) but logged absolute addresses; symbolize.sh wants offsets from __ehdr_start, so the names
+it printed (shader compiler, VP9 decoder) were wrong. It now logs `eboot.bin+0x...` for addresses in the image and `lib 0x...` for the rest. What
+survives from that run: in the heavy windows (60-270 s, 18-29 fps) ~74 % of the replay thread's samples are outside the image (system libraries, 0x8_0000_xxxx),
+one of them (0x80000038c, 52 %) called from a single site; the busy part is flat (top instruction 1.3 %).
