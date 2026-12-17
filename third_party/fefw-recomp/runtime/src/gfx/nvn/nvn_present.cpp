@@ -93,19 +93,7 @@ double game_rate(Window* w) {
         logged_hz = hz;
         NXLOG_I("nvn", "present interval %d: the game's frame rate is %.2f fps", n, hz / n);
     }
-    // [nvn] fps_cap (NXRT_NVN_FPS_CAP, 0 = off): the game's rate never goes above this. A title that cannot hold 60 presents on whole
-    // vsyncs at 60, 30, 20 fps in an uneven mix; a cap it can hold (30) paces every frame the same.
-    static const double fps_cap = nxrt::config_get_double("nvn", "fps_cap", 0.0);
-    double rate = hz / n;
-    if (fps_cap > 0.0 && rate > fps_cap) {
-        static bool cap_logged = false;
-        if (!cap_logged) {
-            cap_logged = true;
-            NXLOG_I("nvn", "fps cap %.1f: the game's rate %.2f fps is held to it", fps_cap, rate);
-        }
-        rate = fps_cap;
-    }
-    return rate;
+    return hz / n;
 }
 
 // [nvn] frame_csv = <file> (default empty: off): one line per present for frame pacing analysis: the present's number, the time the

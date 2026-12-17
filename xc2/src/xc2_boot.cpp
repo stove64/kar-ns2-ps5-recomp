@@ -3702,6 +3702,19 @@ int main(int argc, char **argv) {
         // +0x0). The game writes the 60 back every frame, so the F1 target goes in right before the read ([kar] fps > 60 only).
         nxrt::hook_add_inline(0x7100fb2350ull, [](Ctx* c, uint64_t, void*) {
             const int t = g_kar_fps_target.load(std::memory_order_relaxed);
+            // [kar] fps_cap (NXRT_KAR_FPS_CAP, 0 = off): the game's target rate is lowered to the cap (and its lower clamp with it).
+            static const double cap = nxrt::config_get_double("kar", "fps_cap", 0.0);
+            if (cap >= 20.0 && cap < 60.0 && t <= 60 && c->x[8] && c->x[21]) {
+                double* rate = reinterpret_cast<double*>(static_cast<uintptr_t>(c->x[8]));
+                double* obj = reinterpret_cast<double*>(static_cast<uintptr_t>(c->x[21]));
+                static std::atomic<int> logged{0};
+                if (logged.fetch_add(1) == 0)
+                    NXLOG_W("kar", "fps cap %.1f: the game's limiter target %.1f (clamp %.1f..%.1f) is held to it", cap, *rate, obj[1], obj[0]);
+                if (*rate > cap) *rate = cap;
+                if (obj[0] > cap) obj[0] = cap;
+                if (obj[1] > cap) obj[1] = cap;
+                return;
+            }
             if (t <= 60 || !c->x[8] || !c->x[21]) return;
             const double td = static_cast<double>(t);
             double* rate = reinterpret_cast<double*>(static_cast<uintptr_t>(c->x[8]));
