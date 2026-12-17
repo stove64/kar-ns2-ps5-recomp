@@ -351,3 +351,5 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - n2den patch 15 + `EDEN_NX2_NVN_SKIP_ZONLY_WIDTH=640` (launch.env, experiment): depth-only draws into a 640x360 target are skipped in PrepareDraw, before the pipeline and descriptors are built. Expected ~10% of draws. Watch for vanished or flickering objects (188 draws a frame test depth EQUAL). Untested on the console.
 
 - Menu hitch hunt: `EDEN_NX2_FRAME_STATS=/app0/user/log/framestats.csv` writes one CSV row per present (time, frame time, stall causes in us). The windowed stats cannot say which frame hitched when the menu selection changes (windows at 50-80 s: mean 19 ms, p99 37-49 ms, one 670-700 ms frame each, cause not attributed).
+
+- Run 1797491904 (depth prepass skipped): visuals were "too much" per the user, fps still 25-35 in heavy scenes, record 25.5 ms for ~685 draws. Turned off in launch.env; patch 15 stays in the tree, off by default (set EDEN_NX2_NVN_SKIP_ZONLY_WIDTH=640 to try it again).
