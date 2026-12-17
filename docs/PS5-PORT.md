@@ -393,3 +393,6 @@ map it over the reservation, memset) now logs which of the three steps costs it,
 Run 1797497655: no `committed` line, because MapPhysicalMemory commits granule by granule (a 64 KiB run each; runs of 8 MiB never
 occur) at ~150 us per granule. The compat layer now totals the steps per 1024 runs (allocate direct, map over with its foreign check,
 munmap and sceKernelMapDirectMemory, zero), and the slow-map log splits reserving from committing.
+
+2026-12-17: back to City Trial. launch.env: menu stall sampler off, `NXRT_AM_OPERATION_MODE=handheld` on as a one-variable test (the game may pick cheaper
+settings in handheld; the pad path may change too). The menu freeze is parked at "per-granule commit costs ~150 us" (see above).
