@@ -410,6 +410,32 @@ CHANGES = [
      "        {\n            void nxrt_prof_register(const char*) __asm__(\"nxrt_diag_profile_register\") __attribute__((weak));\n"
      "            if (nxrt_prof_register) nxrt_prof_register(\"NvnReplay\");\n        }\n"
      "        ReplayMain();\n"),
+    # 18: EDEN_NX2_NVN_SKIP_SHADOW_SIZE=<n> skips every depth-only draw into an n x n target before its pipeline and descriptors are built.
+    # City Trial's city draws about 90 of its ~820 draws a frame into a 1024x1024 depth-only shadow map (run 1797490754 draw trace, tg=z:1024x1024),
+    # against about 5 in light frames. The shadow pass still happens; only its draws are dropped, so the map may keep old or empty contents.
+    ("src/video_core/renderer_vulkan/nvn/nvn_draw.cpp",
+     "            if (!any_color && e.width == zonly_width && e.height * 16 == e.width * 9) {\n"
+     "                ++counters.draws_skipped;\n                return false;\n            }\n        }\n    }\n",
+     "            if (!any_color && e.width == zonly_width && e.height * 16 == e.width * 9) {\n"
+     "                ++counters.draws_skipped;\n                return false;\n            }\n        }\n    }\n"
+     "    // kar-ns2-ps5-recomp: skip the draws into the square depth-only shadow map (EDEN_NX2_NVN_SKIP_SHADOW_SIZE, 0 = off)\n"
+     "    {\n"
+     "        static const u32 shadow_size = [] {\n"
+     "            const char* const v = std::getenv(\"EDEN_NX2_NVN_SKIP_SHADOW_SIZE\");\n"
+     "            return v != nullptr ? static_cast<u32>(std::strtoul(v, nullptr, 10)) : 0u;\n"
+     "        }();\n"
+     "        if (shadow_size != 0 && depth_target.texture && depth_target.texture->storage) {\n"
+     "            const VkExtent3D& e = depth_target.texture->storage->extent;\n"
+     "            bool any_color = false;\n"
+     "            for (u32 slot = 0; slot < color_target_count; ++slot) {\n"
+     "                any_color = any_color || color_targets[slot].texture != nullptr;\n"
+     "            }\n"
+     "            if (!any_color && e.width == shadow_size && e.height == shadow_size) {\n"
+     "                ++counters.draws_skipped;\n"
+     "                return false;\n"
+     "            }\n"
+     "        }\n"
+     "    }\n"),
 ]
 
 
