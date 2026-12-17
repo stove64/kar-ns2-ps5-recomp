@@ -353,3 +353,8 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
 - Menu hitch hunt: `EDEN_NX2_FRAME_STATS=/app0/user/log/framestats.csv` writes one CSV row per present (time, frame time, stall causes in us). The windowed stats cannot say which frame hitched when the menu selection changes (windows at 50-80 s: mean 19 ms, p99 37-49 ms, one 670-700 ms frame each, cause not attributed).
 
 - Run 1797491904 (depth prepass skipped): visuals were "too much" per the user, fps still 25-35 in heavy scenes, record 25.5 ms for ~685 draws. Turned off in launch.env; patch 15 stays in the tree, off by default (set EDEN_NX2_NVN_SKIP_ZONLY_WIDTH=640 to try it again).
+
+### Caching work, step 1 (n2den patch 16)
+
+- Per-draw storage checks (StorageNeedsCommands, ~6,000 a stadium frame, ~1 us each, most repeats inside one submission): DetectGuestChange tests "already checked this submission" first, and last_used_seq / last_used_present are stored only when they change. Behaviour is unchanged; expected gain is small (a few %). Compare n-all / n-detect / o-images in the next phase log (run 1797483568, 940 draws: o-images 6.3 ms, n-all 6.1, n-detect 4.6).
+- A real memo ("this storage needs nothing this submission") is not safe to add blind: its answer depends on write_gen, force_upload, contents_valid, force_check, scale_state and sync_gen, which are changed at ~85 places. Within one submission DetectGuestChange is already idempotent; what can change the answer is a GPU write into the same pool (pool_gen_seen vs index.write_gen).

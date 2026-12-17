@@ -382,6 +382,27 @@ CHANGES = [
      "            }\n"
      "        }\n"
      "    }\n"),
+    # 16: the per-draw storage checks (6,000+ a stadium frame, ~1 us each, most of them repeats within one submission) write to the
+    # Storage on every call and test its flags before the "already checked this submission" test. Step 1 of the caching work: the
+    # repeat test goes first, and last_used_seq / last_used_present are stored only when they changed (same values, fewer dirty lines).
+    ("src/video_core/renderer_vulkan/nvn/nvn_storage.cpp",
+     "    if (s.sparse || s.force_upload || s.samples != VK_SAMPLE_COUNT_1_BIT ||\n        s.origin == StorageOrigin::None || s.checked_seq == seq) {\n        return;\n    }\n    s.checked_seq = seq;\n",
+     "    if (s.checked_seq == seq) { // kar-ns2-ps5-recomp: the repeat test first\n        return;\n    }\n"
+     "    if (s.sparse || s.force_upload || s.samples != VK_SAMPLE_COUNT_1_BIT ||\n        s.origin == StorageOrigin::None) {\n        return;\n    }\n    s.checked_seq = seq;\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_exec.cpp",
+     "        storage.last_used_seq = flight.seq;\n        storage.last_used_present = impl.stats.presents.load(std::memory_order_relaxed);\n        return impl.StorageNeedsCommands(storage, will_overwrite, flight.seq);\n",
+     "        NoteUsed(storage); // kar-ns2-ps5-recomp\n        return impl.StorageNeedsCommands(storage, will_overwrite, flight.seq);\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_exec.cpp",
+     "        storage.last_used_seq = flight.seq;\n        storage.last_used_present = impl.stats.presents.load(std::memory_order_relaxed);\n        return impl.StorageNeedsCommands(storage, false, flight.seq, true);\n",
+     "        NoteUsed(storage); // kar-ns2-ps5-recomp\n        return impl.StorageNeedsCommands(storage, false, flight.seq, true);\n"),
+    ("src/video_core/renderer_vulkan/nvn/nvn_exec.cpp",
+     "    bool HostNeedsCommands(Storage& storage, bool will_overwrite) override {\n",
+     "    // kar-ns2-ps5-recomp: the same values as before, stored only when they changed (a store to an unchanged line still takes it)\n"
+     "    void NoteUsed(Storage& storage) {\n"
+     "        const u64 presents = impl.stats.presents.load(std::memory_order_relaxed);\n"
+     "        if (storage.last_used_seq != flight.seq) {\n            storage.last_used_seq = flight.seq;\n        }\n"
+     "        if (storage.last_used_present != presents) {\n            storage.last_used_present = presents;\n        }\n    }\n"
+     "    bool HostNeedsCommands(Storage& storage, bool will_overwrite) override {\n"),
 ]
 
 
