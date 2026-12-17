@@ -410,3 +410,9 @@ Profiler, first run (1797530640): it works (13.3k samples per 15 s) but logged a
 it printed (shader compiler, VP9 decoder) were wrong. It now logs `eboot.bin+0x...` for addresses in the image and `lib 0x...` for the rest. What
 survives from that run: in the heavy windows (60-270 s, 18-29 fps) ~74 % of the replay thread's samples are outside the image (system libraries, 0x8_0000_xxxx),
 one of them (0x80000038c, 52 %) called from a single site; the busy part is flat (top instruction 1.3 %).
+
+Profiler, second run (1797531503, offsets right): of the replay thread's samples in the stadium windows ~77 % are in `std::condition_variable::wait`
+(`0x208220c3`, called through a libkernel wrapper) and ~5 % in `__do_timed_wait`; the rest is flat over PrepareDraw, StorageNeedsCommands, DetectGuestChange,
+TrimStorageCache, StreamScheduler::Pump, PipelineCache::GetGraphics, ProcessPresent. The phase timers say the thread is busy in `record` 19-26 ms of every
+~35 ms frame, so most of that wait is INSIDE recording: the replay thread blocks on another thread while it records. The profiler now keeps 8 return
+addresses and logs the 30 commonest whole stacks per window (`stack: <count> e<offset> ... L<lib address>`), to show which call waits.

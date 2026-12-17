@@ -6,12 +6,14 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdarg>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -422,7 +424,8 @@ void diag_arm_stall_sample(unsigned ms) { g_sample_until_ms.store(steady_ms() + 
 // tools/ps5/scripts/symbolize.sh names them. The replay thread's waits (nothing to record) show up as addresses in the kernel library.
 #if defined(NXRT_PS5)
 namespace {
-struct ProfSample { uint64_t rip, c1, c2; };
+constexpr int kProfDepth = 8;   // return addresses kept above the interrupted instruction
+struct ProfSample { uint64_t rip, c[kProfDepth]; };
 constexpr size_t kProfRing = 1u << 16;
 ProfSample g_prof_ring[kProfRing];
 std::atomic<uint64_t> g_prof_head{0};
@@ -435,16 +438,19 @@ void prof_handler(int, siginfo_t*, void* raw) {
     const uint64_t rip = uc->uc_mcontext.mc_rip;
     const uint64_t rsp = uc->uc_mcontext.mc_rsp;
     const uint64_t top = g_prof_top.load(std::memory_order_relaxed);
-    uint64_t bp = uc->uc_mcontext.mc_rbp, c1 = 0, c2 = 0;
+    uint64_t bp = uc->uc_mcontext.mc_rbp;
+    ProfSample smp{};
+    smp.rip = rip;
     // a frame pointer is trusted only when it lies in [rsp, top) and is 8-aligned: a function that uses rbp as a general register cannot send the read elsewhere
     const auto ok = [&](uint64_t p, uint64_t lo) { return p >= lo && p + 16 <= top && (p & 7) == 0; };
-    if (ok(bp, rsp)) {
-        c1 = reinterpret_cast<const uint64_t*>(bp)[1];
-        const uint64_t next = reinterpret_cast<const uint64_t*>(bp)[0];
-        if (ok(next, bp + 16)) c2 = reinterpret_cast<const uint64_t*>(next)[1];
+    uint64_t lo = rsp;
+    for (int d = 0; d < kProfDepth && ok(bp, lo); ++d) {
+        smp.c[d] = reinterpret_cast<const uint64_t*>(bp)[1];
+        lo = bp + 16;
+        bp = reinterpret_cast<const uint64_t*>(bp)[0];
     }
     const uint64_t i = g_prof_head.fetch_add(1, std::memory_order_relaxed);
-    g_prof_ring[i & (kProfRing - 1)] = ProfSample{rip, c1, c2};
+    g_prof_ring[i & (kProfRing - 1)] = smp;
 }
 
 extern "C" const char __ehdr_start[];   // the linker's start of the loaded image: symbolize.sh takes offsets from it
@@ -467,6 +473,26 @@ void prof_log_top(const char* tag, std::unordered_map<uint64_t, uint32_t>& hist,
     hist.clear();
 }
 
+// The commonest whole stacks of the window, leaf first: "stack: <count> e<offset in the image> / L<address elsewhere> ..." (0 = the chain ended).
+void prof_log_stacks(const std::map<std::array<uint64_t, kProfDepth + 1>, uint32_t>& stacks, size_t n) {
+    const uint64_t base = reinterpret_cast<uint64_t>(__ehdr_start);
+    std::vector<std::pair<uint32_t, const std::array<uint64_t, kProfDepth + 1>*>> v;
+    v.reserve(stacks.size());
+    for (auto& [k, c] : stacks) v.emplace_back(c, &k);
+    std::sort(v.begin(), v.end(), [](auto& x, auto& y) { return x.first > y.first; });
+    for (size_t i = 0; i < v.size() && i < n; ++i) {
+        char line[400];
+        int len = snprintf(line, sizeof line, "stack: %u", v[i].first);
+        for (uint64_t a : *v[i].second) {
+            if (len >= static_cast<int>(sizeof line) - 24) break;
+            if (!a) { len += snprintf(line + len, sizeof line - len, " 0"); break; }
+            if (a >= base && a - base < 0x40000000ull) len += snprintf(line + len, sizeof line - len, " e%llx", static_cast<unsigned long long>(a - base));
+            else len += snprintf(line + len, sizeof line - len, " L%llx", static_cast<unsigned long long>(a));
+        }
+        NXLOG_W("watchdog", "%s", line);
+    }
+}
+
 void prof_sampler(int64_t period_us) {
     struct sigaction sa{};
     sa.sa_sigaction = prof_handler;
@@ -474,6 +500,7 @@ void prof_sampler(int64_t period_us) {
     sigemptyset(&sa.sa_mask);
     sigaction(SIGUSR2, &sa, nullptr);
     std::unordered_map<uint64_t, uint32_t> h0, h1, h2;
+    std::map<std::array<uint64_t, kProfDepth + 1>, uint32_t> stacks;   // whole stacks of the window (leaf first)
     uint64_t tail = 0;
     int windows = 0;
     auto next = std::chrono::steady_clock::now() + std::chrono::seconds(15);
@@ -486,8 +513,12 @@ void prof_sampler(int64_t period_us) {
         for (; tail < upto; ++tail) {
             const ProfSample& s = g_prof_ring[tail & (kProfRing - 1)];
             ++h0[s.rip];
-            if (s.c1) ++h1[s.c1];
-            if (s.c2) ++h2[s.c2];
+            if (s.c[0]) ++h1[s.c[0]];
+            if (s.c[1]) ++h2[s.c[1]];
+            std::array<uint64_t, kProfDepth + 1> k{};
+            k[0] = s.rip;
+            for (int d = 0; d < kProfDepth; ++d) k[d + 1] = s.c[d];
+            ++stacks[k];
         }
         if (std::chrono::steady_clock::now() >= next) {
             next += std::chrono::seconds(15);
@@ -498,8 +529,9 @@ void prof_sampler(int64_t period_us) {
                 prof_log_top("prof:", h0, 48);
                 prof_log_top("profc:", h1, 40);
                 prof_log_top("profd:", h2, 32);
+                prof_log_stacks(stacks, 30);
             }
-            h0.clear(); h1.clear(); h2.clear();
+            h0.clear(); h1.clear(); h2.clear(); stacks.clear();
         }
     }
 }
