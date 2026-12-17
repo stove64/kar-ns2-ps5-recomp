@@ -8,6 +8,8 @@
 // system user's main output, 48 kHz 16-bit stereo, as PS5_VulkanTemplate's ps5/src/platform.c opens it; a 5.1 mix is folded
 // to stereo here. An empty ring plays silence (an underrun once playback had started).
 #include <pthread.h>
+#include <chrono>
+#include <cstdlib>
 
 #include <algorithm>
 #include <atomic>
@@ -128,6 +130,12 @@ private:
     }
     void run() {
         alignas(64) int16_t grain[kGrain * 2];
+        // kar-ns2-ps5-recomp: what the sink hands the console, every 10 s (the summary at close never comes when the game
+        // crashes or is closed from the console): grains out, the loudest sample in them (0: the game sent silence), the
+        // ring's underruns and drops, and sceAudioOutOutput's errors.
+        uint64_t grains = 0, errors = 0;
+        int peak = 0, last_error = 0;
+        auto next_report = std::chrono::steady_clock::now() + std::chrono::seconds(10);
         while (running_.load()) {
             uint32_t got = 0;
             {
@@ -146,7 +154,19 @@ private:
                 }
             }
             if (got < kGrain) std::memset(grain + got * 2, 0, (kGrain - got) * 2 * sizeof(int16_t));
-            sceAudioOutOutput(port_, grain);   // blocks while the grain before plays
+            for (uint32_t i = 0; i < kGrain * 2; ++i) peak = std::max(peak, std::abs(static_cast<int>(grain[i])));
+            const int rc = sceAudioOutOutput(port_, grain);   // blocks while the grain before plays
+            ++grains;
+            if (rc < 0) { ++errors; last_error = rc; }
+            if (std::chrono::steady_clock::now() >= next_report) {
+                next_report += std::chrono::seconds(10);
+                const SinkStats st = stats();
+                NXLOG_I("audio", "ps5: %llu grains out, peak %d, %llu errors (last 0x%08x), written %llu frames, dropped %llu, underruns %llu",
+                        static_cast<unsigned long long>(grains), peak, static_cast<unsigned long long>(errors),
+                        static_cast<unsigned>(last_error), static_cast<unsigned long long>(st.frames_written),
+                        static_cast<unsigned long long>(st.frames_dropped), static_cast<unsigned long long>(st.underruns));
+                peak = 0;
+            }
         }
         sceAudioOutOutput(port_, nullptr);   // wait for the last grain
     }

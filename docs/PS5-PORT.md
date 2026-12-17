@@ -326,3 +326,9 @@ Changes under `third_party/fefw-recomp/` are listed in its `MODIFICATIONS.md` (G
   recording (n-all 5.3-7.4 ms a frame, 3,000-4,800 calls), DetectGuestChange (n-detect) 4.2-5.0 ms of it, of which real
   hashing 0.4-2.4 ms: the early outs alone cost ~0.8 us a call, the clock read in PollTick. Patch 13 reads the clock again
   only when a present happened or ~0.2 ms went by on the TSC.
+- Run 1797482236 (patch 13, ThinLTO off): crashed at 493 s in the stadium match: a renderer thread hashing guest memory
+  read 0x288bb91900; the late-read handler ran and declined with reason 2 (the quarantine listed the granule as covered
+  while the page faulted: a stale entry). It now covers the granule again whatever the list says, with a guard of 8
+  faults in a row on one granule (reason 4). The sound was reported gone in the same run; its startup log is the same as
+  the run with sound (port opened, 6 ch mix to stereo, first buffer), so the sink now logs every 10 s: grains out, peak
+  sample (0 = silence from the game), errors of sceAudioOutOutput, underruns, drops.

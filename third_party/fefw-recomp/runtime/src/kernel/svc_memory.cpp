@@ -272,19 +272,35 @@ LONG CALLBACK late_read(PEXCEPTION_POINTERS p) {
     // up to ~20 ms (never waiting on a lock) and says why when it still declines: 1 a lock stayed busy, 2 the granule is
     // covered already, 3 the cover was refused (taken by a map, outside the hold, or the kernel refused the mapping).
     int why = 0;
+    // Run 1797482236 (2026-12-16): reason 2 and a crash at 493 s: the bookkeeping listed this granule as covered while the
+    // read faulted, so the entry was stale (a path that maps there without the quarantine's knowledge replaced the cover
+    // and the unmap after it could not cover again: nxrt_ps5_scratch_cover refuses a granule a region still holds). A fault
+    // is proof, so the granule is covered again either way. A loop guard: the same granule faulting 8 times in a row means
+    // the cover does not hold, and the crash report is the better answer than a spin.
+    static std::atomic<uint64_t> last_g{0};
+    static std::atomic<int> same_g{0};
+    if (last_g.exchange(g) == g) {
+        if (same_g.fetch_add(1) >= 8) {
+            NXLOG_E(kTag, "late read of %llx: the same granule faulted 8 times in a row (reason 4)", U(r->ExceptionInformation[1]));
+            return EXCEPTION_CONTINUE_SEARCH;
+        }
+    } else {
+        same_g.store(0);
+    }
     for (int attempt = 0; attempt < 100; ++attempt) {
         {
             std::unique_lock lk(g_q_mu, std::try_to_lock);
             if (lk.owns_lock()) {
-                if (g_quarantine.count(g)) { why = 2; break; }
+                const bool stale = g_quarantine.count(g) != 0;
                 if (nxrt_ps5_scratch_cover_try(g, kGranuleBytes)) {
                     const auto now = QClock::now();
-                    g_quarantine[g] = now;
+                    g_quarantine[g] = now;   // replaces a stale entry; the older one in g_q_order is skipped by its time
                     g_q_order.emplace_back(now, g);
                     const uint64_t n = g_q_late.fetch_add(1) + 1;
                     if (n <= 8 || n % 256 == 0)
-                        NXLOG_W(kTag, "late read of %llx (granule freed and uncovered): covered again (%llu so far, after %d tries)",
-                                U(r->ExceptionInformation[1]), U(n), attempt + 1);
+                        NXLOG_W(kTag, "late read of %llx (%s): covered again (%llu so far, after %d tries)",
+                                U(r->ExceptionInformation[1]), stale ? "listed as covered but not" : "granule freed and uncovered",
+                                U(n), attempt + 1);
                     return EXCEPTION_CONTINUE_EXECUTION;
                 }
                 why = 3;
@@ -296,7 +312,7 @@ LONG CALLBACK late_read(PEXCEPTION_POINTERS p) {
     }
     static std::atomic<uint64_t> declined{0};
     if (declined.fetch_add(1) < 8)
-        NXLOG_E(kTag, "late read of %llx: not covered (reason %d: 1 lock busy, 2 already covered, 3 cover refused)",
+        NXLOG_E(kTag, "late read of %llx: not covered (reason %d: 1 lock busy, 3 cover refused)",
                 U(r->ExceptionInformation[1]), why);
     return EXCEPTION_CONTINUE_SEARCH;
 }
