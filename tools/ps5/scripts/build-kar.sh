@@ -123,7 +123,6 @@ bash "$REPO/tools/ps5/n2den/fetch-n2den.sh" "$DEPS" | tail -1
 cmake -S "$REPO/tools/ps5/n2den" -B "$BUILD/n2den" -G Ninja \
     -DCMAKE_TOOLCHAIN_FILE="$SDK/toolchain/prospero.cmake" -DCMAKE_BUILD_TYPE=Release -DN2DEN_PS5=ON \
     -DN2DEN_SRC="$N2DEN_SRC" -DN2DEN_DEPS="$DEPS" -DN2DEN_VMA_INCLUDE="$DEPS/vma-3.3.0/include" -DN2DEN_SHARED_VMA=OFF \
-    -DN2DEN_LTO="$([[ ${KAR_N2DEN_LTO:-1} == 1 ]] && echo ON || echo OFF)" \
     > "$BUILD/n2den.configure.log"
 ninja -C "$BUILD/n2den" -j "$JOBS" n2den_nvnhle n2den_nvnhle_host_defaults | grep -v "^\[" || true
 [[ -f $BUILD/n2den/libn2den_nvnhle.a && -f $BUILD/n2den/libn2den_nvnhle_host_defaults.a ]] ||
