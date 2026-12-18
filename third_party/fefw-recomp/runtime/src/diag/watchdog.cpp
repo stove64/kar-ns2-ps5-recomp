@@ -559,6 +559,55 @@ void prof_sampler(int64_t period_us) {
         }
     }
 }
+
+// [diag] thread_cpu_ms (NXRT_DIAG_THREAD_CPU_MS, default 0 = off): every that many ms one log line gives the CPU use of each guest thread (and the
+// replay thread) over the last period, in percent of one core, busiest first, with the thread's host import or lifted function at that moment.
+// Which thread is pegged answers whether the frame rate is limited by the renderer or by the game's own threads. Uses pthread_getcpuclockid
+// (no signals are sent to the threads).
+#pragma weak pthread_getcpuclockid
+void thread_cpu_logger(int64_t period_ms) {
+    if (pthread_getcpuclockid == nullptr) {
+        NXLOG_W("threadcpu", "pthread_getcpuclockid is not available: no per-thread CPU log");
+        return;
+    }
+    std::unordered_map<uint64_t, uint64_t> prev;   // pthread id -> CPU ns at the last look
+    auto last = std::chrono::steady_clock::now();
+    uint64_t window = 0;
+    for (;;) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(period_ms));
+        const auto now = std::chrono::steady_clock::now();
+        const double wall_ns = static_cast<double>(std::chrono::duration_cast<std::chrono::nanoseconds>(now - last).count());
+        last = now;
+        struct Row { std::string name; uint32_t tid; double pct; const char* imp; uint64_t fn; };
+        std::vector<Row> rows;
+        double total = 0;
+        auto look = [&](uint64_t id, const std::string& name, uint32_t tid, const ::Ctx* ctx) {
+            clockid_t clk{};
+            if (id == 0 || pthread_getcpuclockid(reinterpret_cast<pthread_t>(static_cast<uintptr_t>(id)), &clk) != 0) return;
+            timespec ts{};
+            if (clock_gettime(clk, &ts) != 0) return;
+            const uint64_t ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
+            const auto it = prev.find(id);
+            const uint64_t d = it == prev.end() ? 0 : ns - it->second;   // a thread seen the first time: its history is not this period
+            prev[id] = ns;
+            const double pct = it == prev.end() ? 0.0 : 100.0 * static_cast<double>(d) / wall_ns;
+            total += pct;
+            if (pct >= 3.0) rows.push_back(Row{name, tid, pct, ctx ? ctx->in_import : nullptr, ctx ? ctx->fn : 0});
+        };
+        for (const ThreadRecord& t : diag_threads()) look(t.pthread_id, t.name, t.host_tid, t.ctx);
+        if (g_prof_have.load(std::memory_order_acquire)) look(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(g_prof_thread)), "NvnReplay", 0, nullptr);
+        std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.pct > b.pct; });
+        std::string out;
+        for (size_t i = 0; i < rows.size() && i < 14; ++i) {
+            char b[200];
+            if (rows[i].imp) std::snprintf(b, sizeof b, " | %s t%u %.0f%% in %s", rows[i].name.c_str(), rows[i].tid, rows[i].pct, rows[i].imp);
+            else if (rows[i].fn) std::snprintf(b, sizeof b, " | %s t%u %.0f%% fn 0x%llx", rows[i].name.c_str(), rows[i].tid, rows[i].pct, static_cast<unsigned long long>(rows[i].fn));
+            else std::snprintf(b, sizeof b, " | %s t%u %.0f%%", rows[i].name.c_str(), rows[i].tid, rows[i].pct);
+            out += b;
+        }
+        NXLOG_W("threadcpu", "window %llu, %.1f s: total %.0f%% of one core (6 cores = 600%%)%s", static_cast<unsigned long long>(++window), wall_ns / 1e9, total, out.c_str());
+    }
+}
 }  // namespace
 #endif
 
@@ -606,6 +655,10 @@ void watchdog_start(const WatchdogOptions& opt) {
     if (const int64_t us = config_get_int("diag", "profile_us", 0); us >= 100) {
         std::thread([us] { prof_sampler(us); }).detach();
         NXLOG_I("watchdog", "profiler on: the replay thread is sampled every %lld us", static_cast<long long>(us));
+    }
+    if (const int64_t ms = config_get_int("diag", "thread_cpu_ms", 0); ms >= 1000) {
+        std::thread([ms] { thread_cpu_logger(ms); }).detach();
+        NXLOG_I("watchdog", "thread CPU log on: every %lld ms", static_cast<long long>(ms));
     }
 #endif
 }

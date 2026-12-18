@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Thread registry and recent-file ring (declared in nxrt/diag.h).
+#if defined(NXRT_PS5)
+#include <pthread.h>
+#endif
 #include <windows.h>
 
 #include <mutex>
@@ -33,6 +36,9 @@ size_t diag_register_thread(const char* name, ::Ctx* ctx, uint64_t guest_tid) {
     r.host_handle = real;
     r.ctx = ctx;
     r.guest_tid = guest_tid;
+#if defined(NXRT_PS5)
+    r.pthread_id = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(pthread_self()));
+#endif
     t_ctx = ctx;
     std::lock_guard<std::mutex> lk(g_lock);
     // reuse a free slot (host_tid == 0)

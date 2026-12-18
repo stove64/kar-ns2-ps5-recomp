@@ -21,6 +21,7 @@ struct ThreadRecord {
     void* host_handle = nullptr;  // a real HANDLE opened with THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION
     ::Ctx* ctx = nullptr;         // guest registers of the thread (may be null for a host-only thread)
     uint64_t guest_tid = 0;       // kernel thread id (0 = none)
+    uint64_t pthread_id = 0;      // pthread_self() of the thread (PS5: for pthread_getcpuclockid in the [diag] thread_cpu_ms log; 0 = none)
 };
 // Registers the calling thread (duplicates the pseudo handle into a real one). Sets the thread-local "current Ctx" used by
 // the crash handler. Returns the record index (handle for diag_unregister_thread).

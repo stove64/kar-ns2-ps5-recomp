@@ -434,3 +434,9 @@ Shadow-map skip test (run 1797619160, 2026-12-18): EDEN_NX2_NVN_SKIP_SHADOW_SIZE
 resolve-pipeline calls in the phase timers; 0 without it), op-draw 16.3 -> 14.7 ms, city average 27.7 -> 30.0 fps (cap 30), median frame 31.0 -> 27.9 ms. Shadows looked fine
 to the user. Frames over 100 ms in the city are 1.3% (75); only 7 of them wait on a pipeline compile. Frame stats now also carry mem_map, mem_map_wait (ms in / waiting for
 MapPhysicalMemory, summed over threads) and map_kib (patch 19 + nxrt_ps5_map_* in svc_memory.cpp) to see whether those long frames are the mapping cost.
+
+Run 1797621843 (2026-12-18): the frame-stats mem_map columns show the menu freeze is MapPhysicalMemory (about 238 MiB per selection, 0.8-0.9 s, 3.3-3.8 ms/MiB; the game maps 17 GiB
+in a run for about 1 GiB resident). The long city frames are not (22% of their excess overlaps >=10 ms of mapping; the worst have almost none). The shadow skip trims about 5-6% of the
+draws (35/frame); per-draw cost is 28-29 us in every run, so the fps differences between runs are scene differences. City frames 34-100 ms: replay_exec is 27-38 ms of 40-60, the
+renderer thread is busy 55-70% (thread CPU clock 65-80%), guest_syncwait/guest_pace ~0, so the game's own threads may be the limit: [diag] thread_cpu_ms logs per-thread CPU use
+(pthread_getcpuclockid, no signals) every period.
