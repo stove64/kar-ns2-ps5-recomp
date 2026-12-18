@@ -45,6 +45,12 @@ constexpr uint32_t kPermRW = 3;
 
 inline unsigned long long U(uint64_t v) { return v; }
 
+#if defined(NXRT_PS5)
+// MapPhysicalMemory time and size since start, for the renderer's frame-stats CSV (columns mem_map, mem_map_wait, map_kib): the time inside
+// g_mu mapping, the time spent waiting for g_mu behind another map, and the bytes mapped. Read through nxrt_ps5_map_* at the end of the file.
+std::atomic<uint64_t> g_map_hold_ns{0}, g_map_wait_ns{0}, g_map_bytes{0};
+#endif
+
 // Names of the Horizon memory states, so the MapPhysicalMemory diagnostic below says who owns a range instead of a number.
 const char* mem_state_name(uint32_t s) {
     switch (s) {
@@ -1118,6 +1124,9 @@ void map_physical_memory(::Ctx* c) {
         const auto t_end = std::chrono::steady_clock::now();
         const auto ms = [](auto d) { return static_cast<long long>(duration_cast<milliseconds>(d).count()); };
         static std::atomic<uint64_t> slow{0};
+        g_map_hold_ns.fetch_add(static_cast<uint64_t>(duration_cast<std::chrono::nanoseconds>(t_end - t_lock).count()), std::memory_order_relaxed);
+        g_map_wait_ns.fetch_add(static_cast<uint64_t>(duration_cast<std::chrono::nanoseconds>(t_lock - t_in).count()), std::memory_order_relaxed);
+        g_map_bytes.fetch_add(size, std::memory_order_relaxed);
         static const auto first_map = t_in;   // the first 20 s (boot) map slowly too and would use up the lines
         if (ms(t_end - t_in) >= 40 && ms(t_in - first_map) > 20000 && slow.fetch_add(1) < 60)
             NXLOG_W(kTag, "MapPhysicalMemory %llx+%llx took %lld ms: lock %lld, waiting for releases %lld (%zu queued), taking covers back %lld, mapping %lld (reserving %llu us, committing %llu us)",
@@ -1307,3 +1316,9 @@ void reset_module_memory(uint64_t addr, uint64_t size, uint32_t perm, uint32_t s
 }  // namespace kernel
 
 }  // namespace nxrt
+
+#if defined(NXRT_PS5)
+extern "C" uint64_t nxrt_ps5_map_hold_ns() { return nxrt::g_map_hold_ns.load(std::memory_order_relaxed); }
+extern "C" uint64_t nxrt_ps5_map_wait_ns() { return nxrt::g_map_wait_ns.load(std::memory_order_relaxed); }
+extern "C" uint64_t nxrt_ps5_map_bytes() { return nxrt::g_map_bytes.load(std::memory_order_relaxed); }
+#endif

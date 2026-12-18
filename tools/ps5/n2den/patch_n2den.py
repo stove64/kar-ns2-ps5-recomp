@@ -436,6 +436,45 @@ CHANGES = [
      "            }\n"
      "        }\n"
      "    }\n"),
+    # 19: frame-stats CSV columns mem_map, mem_map_wait (ms the guests spent mapping memory / waiting behind another map, summed over threads) and
+    # map_kib (KiB mapped), read from the runtime's nxrt_ps5_map_* counters at every present. To see whether the >100 ms city frames and the menu
+    # freeze are the memory-mapping cost (about 1.6 ms per MiB on the console).
+    ("src/common/frame_stats.h",
+     "    FsRead,           ///< fs service: IFile/IStorage reads (guest asset loading)\n    Count,\n",
+     "    FsRead,           ///< fs service: IFile/IStorage reads (guest asset loading)\n"
+     "    MemMap,           ///< kar-ns2-ps5-recomp: guests inside MapPhysicalMemory mapping (the runtime's counter, summed over threads)\n"
+     "    MemMapWait,       ///< kar-ns2-ps5-recomp: guests waiting for another MapPhysicalMemory to finish\n    Count,\n"),
+    ("src/common/frame_stats.h",
+     "\"pipe_translate\", \"pipe_create\",    \"pipe_preload\",  \"fs_read\",\n};\n",
+     "\"pipe_translate\", \"pipe_create\",    \"pipe_preload\",  \"fs_read\",\n    \"mem_map\", \"mem_map_wait\",\n};\n"),
+    ("src/common/frame_stats.h",
+     "    FsReadKiB,    ///< KiB read through IFile/IStorage\n    Count,\n",
+     "    FsReadKiB,    ///< KiB read through IFile/IStorage\n    MapKiB,       ///< kar-ns2-ps5-recomp: KiB mapped by MapPhysicalMemory\n    Count,\n"),
+    ("src/common/frame_stats.h",
+     "\"n_pipe_async\",    \"n_draw_skipped\", \"n_pipe_preload\", \"fs_read_kib\",\n};\n",
+     "\"n_pipe_async\",    \"n_draw_skipped\", \"n_pipe_preload\", \"fs_read_kib\", \"map_kib\",\n};\n"),
+    ("src/common/frame_stats.cpp",
+     "#include \"common/logging.h\"\n\nnamespace Common::FrameStats {\n",
+     "#include \"common/logging.h\"\n\n"
+     "// kar-ns2-ps5-recomp: the runtime's MapPhysicalMemory counters (weak: absent on other platforms)\n"
+     "extern \"C\" u64 nxrt_ps5_map_hold_ns() __attribute__((weak));\n"
+     "extern \"C\" u64 nxrt_ps5_map_wait_ns() __attribute__((weak));\n"
+     "extern \"C\" u64 nxrt_ps5_map_bytes() __attribute__((weak));\n\n"
+     "namespace Common::FrameStats {\n"),
+    ("src/common/frame_stats.cpp",
+     "    std::scoped_lock lock{state.mutex};\n    std::array<u64, CauseCount> stall{};\n",
+     "    std::scoped_lock lock{state.mutex};\n"
+     "    {\n"
+     "        static u64 last_hold = 0, last_wait = 0, last_bytes = 0;\n"
+     "        if (nxrt_ps5_map_hold_ns != nullptr && nxrt_ps5_map_wait_ns != nullptr && nxrt_ps5_map_bytes != nullptr) {\n"
+     "            const u64 hold = nxrt_ps5_map_hold_ns(), wait = nxrt_ps5_map_wait_ns(), bytes = nxrt_ps5_map_bytes();\n"
+     "            AddStall(Cause::MemMap, hold - last_hold);\n"
+     "            AddStall(Cause::MemMapWait, wait - last_wait);\n"
+     "            AddCount(Counter::MapKiB, (bytes - last_bytes) / 1024);\n"
+     "            last_hold = hold;\n            last_wait = wait;\n            last_bytes = bytes;\n"
+     "        }\n"
+     "    }\n"
+     "    std::array<u64, CauseCount> stall{};\n"),
 ]
 
 

@@ -429,3 +429,8 @@ Profiler, fourth run (1797533270): the replay thread's own CPU clock (clock_gett
 inclusive: texture-change detection (StorageNeedsCommands / DetectGuestChange ~20-25 %), PrepareOutsidePass ~26 %, PrepareDraw/ResolvePipeline/GetGraphics
 ~15 %, BuildDescriptors, Dispatch. The phase timers (rdtsc, reliable) agree: n-all 5.9 ms, outside-pass 7.3, build-desc 5.6, resolve-pipeline 2.2 of ~25 busy ms a frame.
 launch.env: frame stats CSV, profiler, GPU profile and replay phase timers are commented out for a clean-speed run (they cost a few percent themselves).
+
+Shadow-map skip test (run 1797619160, 2026-12-18): EDEN_NX2_NVN_SKIP_SHADOW_SIZE=1024 skipped about 31 draws a frame on average in the city (op-draw calls minus
+resolve-pipeline calls in the phase timers; 0 without it), op-draw 16.3 -> 14.7 ms, city average 27.7 -> 30.0 fps (cap 30), median frame 31.0 -> 27.9 ms. Shadows looked fine
+to the user. Frames over 100 ms in the city are 1.3% (75); only 7 of them wait on a pipeline compile. Frame stats now also carry mem_map, mem_map_wait (ms in / waiting for
+MapPhysicalMemory, summed over threads) and map_kib (patch 19 + nxrt_ps5_map_* in svc_memory.cpp) to see whether those long frames are the mapping cost.
