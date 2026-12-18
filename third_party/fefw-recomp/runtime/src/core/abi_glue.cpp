@@ -10,6 +10,7 @@
 #include <mutex>
 #include <set>
 
+#include "nxrt/diag.h"
 #include "nxrt/dispatch.h"
 #include "nxrt/kernel.h"
 #include "nxrt/log.h"
@@ -39,6 +40,7 @@ void host_import(Ctx* c, uint32_t import_id) {
         nxrt::trap(what, import_id);
     }
     nxrt::detail::count_import();
+    nxrt::diag_note_cpu();
     const char* saved_name = c->in_import;
     const uint64_t saved_from = c->import_from;
     c->in_import = nxrt::import_name(import_id);
@@ -57,7 +59,10 @@ void guest_unimpl(uint64_t pc, uint32_t insn, const char* what) {
     TerminateProcess(GetCurrentProcess(), 3);
 }
 
-void guest_svc(Ctx* c, uint32_t number) { nxrt::svc_dispatch(c, number, c->x[30]); }
+void guest_svc(Ctx* c, uint32_t number) {
+    nxrt::diag_note_cpu();
+    nxrt::svc_dispatch(c, number, c->x[30]);
+}
 
 // System registers the lifter does not model inline: the generic timer counters are real (19.2 MHz system tick), other reads give 0, writes are ignored; each register is reported once.
 uint64_t guest_mrs(Ctx* c, uint32_t sysreg) {

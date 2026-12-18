@@ -318,3 +318,4 @@ git log --oneline 6f1d964..HEAD -- third_party/fefw-recomp
 
 - **2026-11-29 (F1 output resolution: Automatic):**
   - `runtime/src/gfx/play/play_ui.cpp`, `play.cpp`, `play_types.h`: the Display page's Output resolution offers Automatic (an empty `[am] resolution`, the display's own height); `out_height = 0` stands for it.
+- runtime/src/diag/registry.cpp, src/core/abi_glue.cpp, include/nxrt/diag.h, src/diag/watchdog.cpp: per-thread self-reported CPU clock (diag_note_cpu) for the [diag] thread_cpu_ms log (PS5 diagnostics).

@@ -22,10 +22,14 @@ struct ThreadRecord {
     ::Ctx* ctx = nullptr;         // guest registers of the thread (may be null for a host-only thread)
     uint64_t guest_tid = 0;       // kernel thread id (0 = none)
     uint64_t pthread_id = 0;      // pthread_self() of the thread (PS5: for pthread_getcpuclockid in the [diag] thread_cpu_ms log; 0 = none)
+    uint64_t cpu_ns = 0;          // PS5: the thread's own CPU clock (CLOCK_THREAD_CPUTIME_ID) as of its last diag_note_cpu() call (0 = none yet)
 };
 // Registers the calling thread (duplicates the pseudo handle into a real one). Sets the thread-local "current Ctx" used by
 // the crash handler. Returns the record index (handle for diag_unregister_thread).
 size_t diag_register_thread(const char* name, ::Ctx* ctx, uint64_t guest_tid = 0);
+// Called by a registered thread on its hot host paths (every import and svc): about every 64th call it stores its own CPU clock for the
+// [diag] thread_cpu_ms log. A few ns otherwise; a no-op off the PS5.
+void diag_note_cpu();
 void diag_unregister_thread();                 // the calling thread; closes its handle
 void diag_set_thread_ctx(::Ctx* ctx);          // the Ctx now running on this thread (call_guest nesting restores the old one)
 ::Ctx* diag_thread_ctx();                      // thread-local current Ctx or nullptr

@@ -440,3 +440,11 @@ in a run for about 1 GiB resident). The long city frames are not (22% of their e
 draws (35/frame); per-draw cost is 28-29 us in every run, so the fps differences between runs are scene differences. City frames 34-100 ms: replay_exec is 27-38 ms of 40-60, the
 renderer thread is busy 55-70% (thread CPU clock 65-80%), guest_syncwait/guest_pace ~0, so the game's own threads may be the limit: [diag] thread_cpu_ms logs per-thread CPU use
 (pthread_getcpuclockid, no signals) every period.
+
+### Thread CPU log, second attempt (2026-12-18)
+The first run (play-1797624049) logged "total 0%" for every window: reading another thread's CPU clock
+(`pthread_getcpuclockid` + `clock_gettime`) gave nothing on the PS5. Now each registered guest thread reads its OWN
+`CLOCK_THREAD_CPUTIME_ID` (works from inside a thread) about every 64th import/svc call (`diag_note_cpu()` in
+`registry.cpp`, called from `host_import` and `guest_svc`) and stores it in its slot; `thread_cpu_logger` reads those.
+The NvnReplay thread (not a guest thread) still uses the cross-thread read, and the first failure now logs its error code.
+Caveat: a thread that makes no import/svc calls for a long stretch shows a stale value (its CPU looks lower than it is).

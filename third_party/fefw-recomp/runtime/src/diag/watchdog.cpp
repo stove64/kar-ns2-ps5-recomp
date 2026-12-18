@@ -21,6 +21,7 @@
 #include <utility>
 #include <vector>
 #if defined(NXRT_PS5)
+#include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <time.h>
@@ -581,21 +582,28 @@ void thread_cpu_logger(int64_t period_ms) {
         struct Row { std::string name; uint32_t tid; double pct; const char* imp; uint64_t fn; };
         std::vector<Row> rows;
         double total = 0;
-        auto look = [&](uint64_t id, const std::string& name, uint32_t tid, const ::Ctx* ctx) {
-            clockid_t clk{};
-            if (id == 0 || pthread_getcpuclockid(reinterpret_cast<pthread_t>(static_cast<uintptr_t>(id)), &clk) != 0) return;
-            timespec ts{};
-            if (clock_gettime(clk, &ts) != 0) return;
-            const uint64_t ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
-            const auto it = prev.find(id);
-            const uint64_t d = it == prev.end() ? 0 : ns - it->second;   // a thread seen the first time: its history is not this period
-            prev[id] = ns;
-            const double pct = it == prev.end() ? 0.0 : 100.0 * static_cast<double>(d) / wall_ns;
+        static std::atomic<int> logged_fail{0};
+        auto look = [&](uint64_t id, const std::string& name, uint32_t tid, const ::Ctx* ctx, uint64_t own_ns) {
+            uint64_t ns = own_ns;   // the thread's own clock, stored by diag_note_cpu on its import/svc calls (no cross-thread clock needed)
+            if (ns == 0) {
+                clockid_t clk{};
+                const int rc = id == 0 ? -1 : pthread_getcpuclockid(reinterpret_cast<pthread_t>(static_cast<uintptr_t>(id)), &clk);
+                if (rc != 0) { if (id != 0 && logged_fail.fetch_add(1) == 0) NXLOG_W("threadcpu", "pthread_getcpuclockid failed: %d", rc); return; }
+                timespec ts{};
+                if (clock_gettime(clk, &ts) != 0) { if (logged_fail.fetch_add(1) == 0) NXLOG_W("threadcpu", "clock_gettime on a thread clock failed: errno %d", errno); return; }
+                ns = static_cast<uint64_t>(ts.tv_sec) * 1000000000ull + static_cast<uint64_t>(ts.tv_nsec);
+            }
+            const uint64_t key = id ? id : tid;
+            const auto it = prev.find(key);
+            const bool seen = it != prev.end();
+            const uint64_t d = seen && ns >= it->second ? ns - it->second : 0;   // a thread seen the first time: its history is not this period
+            prev[key] = ns;
+            const double pct = seen ? 100.0 * static_cast<double>(d) / wall_ns : 0.0;
             total += pct;
             if (pct >= 3.0) rows.push_back(Row{name, tid, pct, ctx ? ctx->in_import : nullptr, ctx ? ctx->fn : 0});
         };
-        for (const ThreadRecord& t : diag_threads()) look(t.pthread_id, t.name, t.host_tid, t.ctx);
-        if (g_prof_have.load(std::memory_order_acquire)) look(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(g_prof_thread)), "NvnReplay", 0, nullptr);
+        for (const ThreadRecord& t : diag_threads()) look(t.pthread_id, t.name, t.host_tid, t.ctx, t.cpu_ns);
+        if (g_prof_have.load(std::memory_order_acquire)) look(static_cast<uint64_t>(reinterpret_cast<uintptr_t>(g_prof_thread)), "NvnReplay", 0, nullptr, 0);
         std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.pct > b.pct; });
         std::string out;
         for (size_t i = 0; i < rows.size() && i < 14; ++i) {
